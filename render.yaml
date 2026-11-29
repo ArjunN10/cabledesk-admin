@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: cabledesk-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install -g pnpm && pnpm install --frozen-lockfile && pnpm build:api
+    startCommand: pnpm start:api
+    healthCheckPath: /health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_NAME
+        value: CableDesk CRM
+      - key: CORS_ORIGIN
+        value: https://cabledesk-admin.vercel.app, http://localhost:3000
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 45m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: LOG_LEVEL
+        value: info
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: RATE_LIMIT_MAX
+        value: "500"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false

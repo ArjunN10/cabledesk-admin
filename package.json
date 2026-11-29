@@ -7,6 +7,8 @@
     "dev": "turbo run dev",
     "db:start": "docker start cabledesk-local-mongo",
     "build": "turbo run build",
+    "build:api": "pnpm --filter @cabledesk/shared build && pnpm --filter @cabledesk/api build",
+    "start:api": "pnpm --filter @cabledesk/api start",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
