@@ -402,12 +402,12 @@ export default function ClientsPage() {
           </div>
         </div>
 
-        {/* ─── Search & Service Filter Glass Bar ─── */}
+        {/* ─── Search, Categories & Filter Glass Bar ─── */}
         <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel space-y-3">
-          {/* Top Row: Search Input + Filter Toggle Button */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Main Controls Row: Search Input + Category Status Pills + Filter Button (at last) */}
+          <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3">
             {/* Search Input */}
-            <div className="flex-1 relative">
+            <div className="relative flex-1 min-w-[220px]">
               <Search className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
@@ -428,96 +428,125 @@ export default function ClientsPage() {
               )}
             </div>
 
-            {/* Filter Toggle Button */}
-            <button
-              type="button"
-              onClick={() => setIsFilterPanelOpen((prev) => !prev)}
-              className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer shrink-0 border ${
-                isFilterPanelOpen || activeFiltersCount > 0
-                  ? 'bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border-cyan-500/50 text-cyan-500 dark:text-cyan-400 shadow-sm shadow-cyan-500/10'
-                  : 'bg-white/80 dark:bg-slate-950/80 border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-white/30'
-              }`}
-            >
-              <Filter className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isFilterPanelOpen || activeFiltersCount > 0 ? 'text-cyan-500 dark:text-cyan-400' : 'text-slate-400'}`} />
-              <span className="hidden xs:inline">Filters</span>
-              {activeFiltersCount > 0 && (
-                <span className="w-5 h-5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
-                  {activeFiltersCount}
-                </span>
-              )}
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isFilterPanelOpen ? 'rotate-180' : ''}`} />
-            </button>
+            {/* Category Status Pills & Filter Button At Last */}
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                onClick={() => handleStatusFilterChange('ALL')}
+                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                  statusFilter === 'ALL'
+                    ? 'glass-pill-active'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
+                }`}
+              >
+                All Clients ({clients.length})
+              </button>
+              <button
+                onClick={() => handleStatusFilterChange('DUE')}
+                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                  statusFilter === 'DUE'
+                    ? 'bg-rose-500 text-white font-bold shadow-lg shadow-rose-500/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
+                }`}
+              >
+                Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
+              </button>
+              <button
+                onClick={() => handleStatusFilterChange('PAID')}
+                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                  statusFilter === 'PAID'
+                    ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
+                }`}
+              >
+                Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
+              </button>
+              <button
+                onClick={() => handleStatusFilterChange('WALLET')}
+                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                  statusFilter === 'WALLET'
+                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-lg shadow-cyan-500/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
+                }`}
+              >
+                With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
+              </button>
+
+              {/* At Last: Filter Toggle Button (WITHOUT drop down icon) */}
+              <button
+                type="button"
+                onClick={() => setIsFilterPanelOpen((prev) => !prev)}
+                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border ${
+                  isFilterPanelOpen || activeFiltersCount > 0
+                    ? 'bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border-cyan-500/50 text-cyan-500 dark:text-cyan-400 shadow-sm shadow-cyan-500/10'
+                    : 'bg-white/80 dark:bg-slate-950/80 border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-white/30'
+                }`}
+                title="Toggle filter options"
+              >
+                <Filter className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isFilterPanelOpen || activeFiltersCount > 0 ? 'text-cyan-500 dark:text-cyan-400' : 'text-slate-400'}`} />
+                <span>Filters</span>
+                {activeFiltersCount > 0 && (
+                  <span className="w-5 h-5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
 
-          {/* Expandable Advanced Filter Drawer */}
+          {/* Expandable Filter Section (Minimalist, without redundant titles or labels) */}
           {isFilterPanelOpen && (
-            <div className="pt-3 pb-1 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>Filter Options</span>
-                </div>
-                {activeFiltersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="text-[11px] font-medium text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Reset filters</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {/* Service Category */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
-                    Service Category
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={serviceCategoryFilter}
-                      onChange={(e) => handleServiceCategoryFilterChange(e.target.value as 'ALL' | ServiceType)}
-                      className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none"
-                    >
-                      <option value="ALL">All Services</option>
-                      <option value={ServiceType.CABLE_TV}>Cable TV (Asianet & MSOs)</option>
-                      <option value={ServiceType.INTERNET}>Broadband Internet</option>
-                      <option value={ServiceType.BOTH_BUNDLE}>Both (Cable + Internet)</option>
-                    </select>
-                    <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                  </div>
+                <div className="relative sm:w-64 w-full">
+                  <select
+                    value={serviceCategoryFilter}
+                    onChange={(e) => handleServiceCategoryFilterChange(e.target.value as 'ALL' | ServiceType)}
+                    className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-sm"
+                  >
+                    <option value="ALL">All Services</option>
+                    <option value={ServiceType.CABLE_TV}>Cable TV (Asianet & MSOs)</option>
+                    <option value={ServiceType.INTERNET}>Broadband Internet</option>
+                    <option value={ServiceType.BOTH_BUNDLE}>Both (Cable + Internet)</option>
+                  </select>
+                  <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 </div>
 
                 {/* Collection Mode */}
                 {user?.role !== UserRole.COLLECTION_AGENT && (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
-                      Collection Mode
-                    </label>
-                    <div className="relative">
-                      <select
-                        value={collectionTypeFilter}
-                        onChange={(e) => {
-                          setCollectionTypeFilter(e.target.value as 'ALL' | 'AGENT' | 'ONLINE');
-                          setCurrentPage(1);
-                        }}
-                        className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none"
-                      >
-                        <option value="ALL">All Collection Modes</option>
-                        <option value="AGENT">Agent Collection (Field Doorstep)</option>
-                        <option value="ONLINE">Online Collection (Direct Portal)</option>
-                      </select>
-                      <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                    </div>
+                  <div className="relative sm:w-64 w-full">
+                    <select
+                      value={collectionTypeFilter}
+                      onChange={(e) => {
+                        setCollectionTypeFilter(e.target.value as 'ALL' | 'AGENT' | 'ONLINE');
+                        setCurrentPage(1);
+                      }}
+                      className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-sm"
+                    >
+                      <option value="ALL">All Collection Modes</option>
+                      <option value="AGENT">Agent Collection (Field Doorstep)</option>
+                      <option value="ONLINE">Online Collection (Direct Portal)</option>
+                    </select>
+                    <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                   </div>
+                )}
+
+                {/* Reset Filters Button */}
+                {activeFiltersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-500 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Filters</span>
+                  </button>
                 )}
               </div>
 
-              {/* Quick Active Filter Badges */}
+              {/* Active Filter Badges */}
               {activeFiltersCount > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2.5 mt-2.5 border-t border-slate-200/50 dark:border-white/5">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mr-1">Active:</span>
                   {serviceCategoryFilter !== 'ALL' && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
@@ -526,6 +555,7 @@ export default function ClientsPage() {
                         type="button"
                         onClick={() => handleServiceCategoryFilterChange('ALL')}
                         className="hover:text-rose-500 transition cursor-pointer"
+                        title="Remove service filter"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -541,6 +571,7 @@ export default function ClientsPage() {
                           setCurrentPage(1);
                         }}
                         className="hover:text-rose-500 transition cursor-pointer"
+                        title="Remove collection mode filter"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -550,50 +581,6 @@ export default function ClientsPage() {
               )}
             </div>
           )}
-
-          {/* Status Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2.5 sm:pt-3 border-t border-slate-200/80 dark:border-white/10">
-            <button
-              onClick={() => handleStatusFilterChange('ALL')}
-              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'glass-pill-active'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
-              }`}
-            >
-              All Clients ({clients.length})
-            </button>
-            <button
-              onClick={() => handleStatusFilterChange('DUE')}
-              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'DUE'
-                  ? 'bg-rose-500 text-white font-bold shadow-lg shadow-rose-500/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
-              }`}
-            >
-              Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
-            </button>
-            <button
-              onClick={() => handleStatusFilterChange('PAID')}
-              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'PAID'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
-              }`}
-            >
-              Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
-            </button>
-            <button
-              onClick={() => handleStatusFilterChange('WALLET')}
-              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'WALLET'
-                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-lg shadow-cyan-500/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
-              }`}
-            >
-              With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
-            </button>
-          </div>
         </div>
 
         {/* ─── Directory Table Glass Panel ─── */}
