@@ -46,6 +46,43 @@ function buildUrl(endpoint: string): string {
   return `${rawBase.endsWith('/api/v1') ? rawBase : `${rawBase}/api/v1`}${cleanEndpoint}`;
 }
 
+export const tokenManager = {
+  getAccessToken: (): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return localStorage.getItem('cabledesk_access_token');
+    } catch {
+      return null;
+    }
+  },
+  getRefreshToken: (): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return localStorage.getItem('cabledesk_refresh_token');
+    } catch {
+      return null;
+    }
+  },
+  setTokens: (accessToken?: string, refreshToken?: string) => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (accessToken) localStorage.setItem('cabledesk_access_token', accessToken);
+      if (refreshToken) localStorage.setItem('cabledesk_refresh_token', refreshToken);
+    } catch {
+      // Storage unavailable or disabled
+    }
+  },
+  clearTokens: () => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.removeItem('cabledesk_access_token');
+      localStorage.removeItem('cabledesk_refresh_token');
+    } catch {
+      // Storage unavailable or disabled
+    }
+  },
+};
+
 export interface ApiRequestOptions extends RequestInit {
   _retry?: boolean;
 }
@@ -65,17 +102,23 @@ async function attemptSilentRefresh(): Promise<boolean> {
       const rawBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
       const baseWithoutV1 = rawBase.endsWith('/api/v1') ? rawBase.slice(0, -7) : rawBase;
       const refreshUrl = `${baseWithoutV1}/api/v1/auth/refresh`;
+      const storedRefreshToken = tokenManager.getRefreshToken();
 
       const response = await fetch(refreshUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
+        body: JSON.stringify({ refreshToken: storedRefreshToken }),
         credentials: 'include',
       });
 
       const data = await response.json().catch(() => ({}));
-      return response.ok && data?.success === true;
+      if (response.ok && data?.success === true && data?.data?.accessToken) {
+        tokenManager.setTokens(data.data.accessToken, data.data.refreshToken);
+        return true;
+      }
+      return false;
     } catch {
       return false;
     } finally {
@@ -96,6 +139,12 @@ export async function apiClient<T>(
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
+  }
+
+  // Attach Bearer token for seamless cross-domain authentication
+  const token = tokenManager.getAccessToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
   const response = await fetch(url, {

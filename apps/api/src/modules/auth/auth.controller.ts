@@ -9,7 +9,7 @@ const isProduction = env.NODE_ENV === 'production';
 export const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: isProduction,
-  sameSite: (isProduction ? 'strict' : 'lax') as 'strict' | 'lax',
+  sameSite: (isProduction ? 'none' : 'lax') as 'none' | 'lax',
   path: '/',
 };
 
@@ -56,6 +56,7 @@ export class AuthController {
         data: {
           user: result.user,
           accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
         },
       });
     } catch (err: unknown) {
@@ -96,7 +97,10 @@ export class AuthController {
 
       res.status(200).json({
         success: true,
-        data: { accessToken: result.accessToken },
+        data: {
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+        },
       });
     } catch (err: unknown) {
       const error = err as { status?: number; code?: string; message?: string };

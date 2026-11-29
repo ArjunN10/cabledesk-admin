@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiClient } from './api-client';
+import { apiClient, tokenManager } from './api-client';
 import { UserRole } from '@cabledesk/shared';
 
 export interface AuthUser {
@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Handle global session expiration event
   useEffect(() => {
     const handleSessionExpired = () => {
+      tokenManager.clearTokens();
       setUser(null);
       router.push('/auth/login');
     };
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       requires2FA?: boolean;
       tempToken?: string;
       accessToken?: string;
+      refreshToken?: string;
     }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
@@ -98,6 +100,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.data.requires2FA && res.data.tempToken) {
       return { requires2FA: true, tempToken: res.data.tempToken };
+    }
+
+    if (res.data.accessToken) {
+      tokenManager.setTokens(res.data.accessToken, res.data.refreshToken);
     }
 
     if (res.data.user) {
@@ -113,10 +119,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const verify2FA = async (tempToken: string, code: string) => {
-    const res = await apiClient<{ user: AuthUser; accessToken: string }>('/api/v1/auth/2fa/verify', {
+    const res = await apiClient<{ user: AuthUser; accessToken: string; refreshToken?: string }>('/api/v1/auth/2fa/verify', {
       method: 'POST',
       body: JSON.stringify({ tempToken, token: code }),
     });
+
+    if (res.data.accessToken) {
+      tokenManager.setTokens(res.data.accessToken, res.data.refreshToken);
+    }
 
     if (res.data.user) {
       setUser(res.data.user);
@@ -134,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network errors on logout
     } finally {
+      tokenManager.clearTokens();
       setUser(null);
       router.push('/auth/login');
     }
