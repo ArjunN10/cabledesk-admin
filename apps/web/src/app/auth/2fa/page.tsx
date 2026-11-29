@@ -3,9 +3,9 @@
 import React, { useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, formatErrorMessage, type FormattedError } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { KeyRound, Loader2, ArrowRight, ArrowLeft } from 'lucide-react';
+import { KeyRound, Loader2, ArrowRight, ArrowLeft, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 
 function TwoFactorForm() {
@@ -15,20 +15,28 @@ function TwoFactorForm() {
 
   const [code, setCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FormattedError | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
+    setErrorInfo(null);
 
     const cleanCode = code.trim().replace(/\s+/g, '');
     if (!cleanCode || cleanCode.length < 6) {
-      setErrorMessage('Please enter a valid 6-digit TOTP code or backup code.');
+      setErrorInfo({
+        title: 'Incomplete Code',
+        message: 'Please enter a valid 6-digit TOTP code or backup code.',
+        suggestion: 'Check your Google Authenticator or authenticator app for the latest code.',
+      });
       return;
     }
 
     if (!tempToken) {
-      setErrorMessage('Session expired. Please sign in again.');
+      setErrorInfo({
+        title: 'Session Expired',
+        message: 'Your temporary authentication token has expired.',
+        suggestion: 'Please return to sign in and enter your credentials again.',
+      });
       return;
     }
 
@@ -37,12 +45,9 @@ function TwoFactorForm() {
       await verify2FA(tempToken, cleanCode);
       toast.success('Two-factor verification successful');
     } catch (err: unknown) {
-      let msg = 'Invalid or expired 2FA code. Please try again.';
-      if (err instanceof ApiError) {
-        msg = err.message;
-      }
-      setErrorMessage(msg);
-      toast.error(msg);
+      const formatted = formatErrorMessage(err, 'Invalid or expired 2FA code. Please try again.');
+      setErrorInfo(formatted);
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -60,10 +65,16 @@ function TwoFactorForm() {
         </p>
       </div>
 
-      {errorMessage && (
-        <div className="mb-5 p-3 rounded-lg bg-destructive/15 border border-destructive/30 text-destructive text-sm flex items-start gap-2.5">
-          <div className="w-1.5 h-1.5 rounded-full bg-destructive mt-1.5 shrink-0" />
-          <span>{errorMessage}</span>
+      {errorInfo && (
+        <div className="mb-5 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs shadow-sm space-y-1">
+          <div className="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-300">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>{errorInfo.title}</span>
+          </div>
+          <p className="pl-5 text-slate-700 dark:text-slate-300 font-normal leading-relaxed">{errorInfo.message}</p>
+          {errorInfo.suggestion && (
+            <p className="pl-5 text-slate-500 dark:text-slate-400 text-[11px] font-normal">{errorInfo.suggestion}</p>
+          )}
         </div>
       )}
 

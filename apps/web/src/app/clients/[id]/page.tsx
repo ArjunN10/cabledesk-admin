@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, formatErrorMessage } from '@/lib/api-client';
 import { AppShell } from '@/components/AppShell';
 import { Money, formatMinor } from '@/components/Money';
 import { Tooltip } from '@/components/Tooltip';
@@ -303,8 +303,8 @@ export default function ClientProfileDashboardPage({
         setSettings(settingsRes.value.data);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load client 360 profile';
-      toast.error(msg);
+      const formatted = formatErrorMessage(err, 'Failed to load client 360 profile');
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -354,7 +354,8 @@ export default function ClientProfileDashboardPage({
       toast.success('Collection edit approved for field agent!');
       void fetchClient360(selectedYear, false);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to approve edit');
+      const formatted = formatErrorMessage(err, 'Failed to approve edit');
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsApprovingEdit(false);
     }
@@ -370,7 +371,8 @@ export default function ClientProfileDashboardPage({
       toast.success('Collection edit permission revoked.');
       void fetchClient360(selectedYear, false);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to revoke edit');
+      const formatted = formatErrorMessage(err, 'Failed to revoke edit');
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsRevokingEdit(false);
     }
@@ -412,8 +414,8 @@ export default function ClientProfileDashboardPage({
         }
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update client status';
-      toast.error(msg);
+      const formatted = formatErrorMessage(err, 'Failed to update client status');
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsSubmittingSuspension(false);
     }

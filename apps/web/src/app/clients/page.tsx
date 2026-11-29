@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, formatErrorMessage } from '@/lib/api-client';
 import { AppShell } from '@/components/AppShell';
 import { Money, formatMinor } from '@/components/Money';
 import { Pagination } from '@/components/Pagination';
@@ -274,8 +274,8 @@ export default function ClientsPage() {
         void fetchClients();
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to archive client';
-      toast.error(msg);
+      const formatted = formatErrorMessage(err, 'Failed to archive client');
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsSubmittingDelete(false);
     }

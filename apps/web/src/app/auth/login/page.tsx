@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, formatErrorMessage, type FormattedError } from '@/lib/api-client';
 import { toast } from 'sonner';
 import {
   Mail,
@@ -17,6 +17,7 @@ import {
   UserCheck,
   Smartphone,
   ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 import { UserRole } from '@cabledesk/shared';
 
@@ -28,7 +29,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FormattedError | null>(null);
 
   // If already logged in, redirect to appropriate destination
   useEffect(() => {
@@ -43,13 +44,17 @@ export default function LoginPage() {
 
   const handleSubmit = async (e?: React.FormEvent, directEmail?: string, directPass?: string) => {
     if (e) e.preventDefault();
-    setErrorMessage(null);
+    setErrorInfo(null);
 
     const targetEmail = (directEmail || email).trim().toLowerCase();
     const targetPass = directPass || password;
 
     if (!targetEmail || !targetPass) {
-      setErrorMessage('Please enter both email and password.');
+      setErrorInfo({
+        title: 'Missing Fields',
+        message: 'Please provide both your operator email address and account password.',
+        suggestion: 'You can use the 1-click test access buttons below to test instantly.',
+      });
       return;
     }
 
@@ -65,24 +70,9 @@ export default function LoginPage() {
 
       toast.success('Signed in successfully! Redirecting...');
     } catch (err: unknown) {
-      let msg = 'Invalid email or password. Please verify your credentials.';
-      if (err instanceof ApiError) {
-        msg = err.message;
-      } else if (err instanceof Error) {
-        // Network error — API server is likely down
-        if (
-          err.message === 'Failed to fetch' ||
-          err.message.includes('fetch') ||
-          err.message.includes('NetworkError') ||
-          err.message.includes('ECONNREFUSED')
-        ) {
-          msg = 'Cannot reach the server. The API server may be offline. Please run start-dev.ps1 from the project root to restart all services, then try again.';
-        } else {
-          msg = err.message;
-        }
-      }
-      setErrorMessage(msg);
-      toast.error('Login failed — ' + (msg.length > 60 ? msg.slice(0, 60) + '…' : msg));
+      const formatted = formatErrorMessage(err, 'Unable to sign in. Please verify your credentials.');
+      setErrorInfo(formatted);
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -105,16 +95,35 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Error alert banner */}
-      {errorMessage && (
-        <div className="mb-5 p-3 rounded-2xl bg-destructive/15 border border-destructive/30 text-destructive text-xs font-semibold flex items-start gap-2.5 shadow-sm">
-          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-destructive" />
-          <div className="flex-1">
-            <p>{errorMessage}</p>
-            <p className="text-[11px] font-normal text-destructive/80 mt-1">
-              Tip: Click the &ldquo;Super Admin&rdquo; or &ldquo;Field Agent&rdquo; pill below to log in instantly.
-            </p>
+      {/* Professional, Actionable Error Alert Banner */}
+      {errorInfo && (
+        <div className="mb-5 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs shadow-sm space-y-1.5 animate-in fade-in duration-200">
+          <div className="flex items-center gap-2 font-bold text-rose-700 dark:text-rose-300">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>{errorInfo.title}</span>
           </div>
+          <p className="pl-6 text-slate-700 dark:text-slate-300 leading-relaxed font-normal">
+            {errorInfo.message}
+          </p>
+          {errorInfo.suggestion && (
+            <div className="pl-6 pt-0.5 flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal">
+              <span className="font-semibold text-cyan-600 dark:text-cyan-400 shrink-0">Note:</span>
+              <span>{errorInfo.suggestion}</span>
+            </div>
+          )}
+          {errorInfo.code === 'NETWORK_ERROR' && (
+            <div className="pl-6 pt-2">
+              <button
+                type="button"
+                onClick={() => void handleSubmit(undefined, email, password)}
+                disabled={isSubmitting}
+                className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} />
+                <span>Retry Connection</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

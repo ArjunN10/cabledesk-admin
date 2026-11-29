@@ -147,11 +147,35 @@ export async function apiClient<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include', // Ensures httpOnly auth cookies are sent
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: 'include', // Ensures httpOnly auth cookies are sent
+    });
+  } catch (fetchErr: unknown) {
+    const isLocalhostInProd =
+      typeof window !== 'undefined' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1' &&
+      url.includes('localhost');
+
+    let userMessage = 'Unable to establish connection to the CableDesk API server.';
+    let suggestion =
+      'If using Render Free Tier, the backend server may take ~30 seconds to wake up from idle. Please wait a moment and retry.';
+
+    if (isLocalhostInProd) {
+      userMessage = 'API connection misconfiguration detected.';
+      suggestion =
+        'The frontend is attempting to connect to localhost. Please configure NEXT_PUBLIC_API_URL in your hosting platform (e.g. Vercel) to point to your live Render backend.';
+    }
+
+    throw new ApiError('NETWORK_ERROR', userMessage, 0, {
+      suggestion,
+      originalError: fetchErr instanceof Error ? fetchErr.message : String(fetchErr),
+    });
+  }
 
   const isAuthEndpoint =
     endpoint.includes('/auth/login') ||
@@ -187,4 +211,6 @@ export async function apiClient<T>(
 
   return data;
 }
+
+export { formatErrorMessage, type FormattedError } from './error-utils';
 

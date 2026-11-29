@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/lib/auth-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, formatErrorMessage } from '@/lib/api-client';
 import { formatMinor } from '@/components/Money';
 import { ServiceType, CollectionType, toMinor } from '@cabledesk/shared';
 import { toast } from 'sonner';
@@ -551,13 +551,11 @@ function ClientFormContent({ editClientId: directEditId }: NewClientPageProps) {
         }
       }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : isEditMode
-          ? 'Failed to update client configuration'
-          : 'Failed to onboard client';
-      toast.error(msg);
+      const formatted = formatErrorMessage(
+        err,
+        isEditMode ? 'Failed to update client configuration' : 'Failed to onboard client'
+      );
+      toast.error(`${formatted.title}: ${formatted.message}`);
     } finally {
       setIsSubmitting(false);
     }

@@ -187,11 +187,16 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   }
 
   if (err instanceof ZodError) {
+    const formattedErrors = err.issues.map((i) => {
+      const field = i.path.join('.');
+      return field ? `${field}: ${i.message}` : i.message;
+    });
+    const message = formattedErrors.length > 0 ? formattedErrors.join('; ') : 'Validation failed';
     res.status(400).json({
       success: false,
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'Validation failed',
+        message,
         details: err.issues,
       },
     });
