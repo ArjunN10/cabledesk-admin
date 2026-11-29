@@ -25,8 +25,13 @@ const envSchema = z.object({
 
   // Auth
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 chars'),
-  JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
-  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+  JWT_ACCESS_EXPIRES_IN: z.string().default('24h'),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('30d'),
+  JWT_ROTATION_GRACE_SECONDS: z
+    .string()
+    .optional()
+    .default('30')
+    .transform((v) => parseInt(v, 10)),
 
   // CORS
   CORS_ORIGIN: z.string().default('http://localhost:3000'),

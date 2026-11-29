@@ -15,9 +15,11 @@ services:
       - key: CORS_ORIGIN
         value: https://cabledesk-admin.vercel.app, http://localhost:3000
       - key: JWT_ACCESS_EXPIRES_IN
-        value: 45m
+        value: 24h
       - key: JWT_REFRESH_EXPIRES_IN
-        value: 7d
+        value: 30d
+      - key: JWT_ROTATION_GRACE_SECONDS
+        value: "30"
       - key: LOG_LEVEL
         value: info
       - key: RATE_LIMIT_WINDOW_MS

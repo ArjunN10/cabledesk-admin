@@ -72,11 +72,33 @@ export const tokenManager = {
       // Storage unavailable or disabled
     }
   },
+  getUser: <U = unknown>(): U | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const data = localStorage.getItem('cabledesk_user_profile');
+      return data ? (JSON.parse(data) as U) : null;
+    } catch {
+      return null;
+    }
+  },
+  setUser: (user: unknown) => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (user) {
+        localStorage.setItem('cabledesk_user_profile', JSON.stringify(user));
+      } else {
+        localStorage.removeItem('cabledesk_user_profile');
+      }
+    } catch {
+      // Storage unavailable or disabled
+    }
+  },
   clearTokens: () => {
     if (typeof window === 'undefined') return;
     try {
       localStorage.removeItem('cabledesk_access_token');
       localStorage.removeItem('cabledesk_refresh_token');
+      localStorage.removeItem('cabledesk_user_profile');
     } catch {
       // Storage unavailable or disabled
     }
@@ -87,22 +109,31 @@ export interface ApiRequestOptions extends RequestInit {
   _retry?: boolean;
 }
 
+interface RefreshResult {
+  success: boolean;
+  isDefinitiveAuthFailure?: boolean;
+}
+
 // Single-flight mutex promise to prevent concurrent duplicate refresh requests
 let isRefreshing = false;
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<RefreshResult> | null = null;
 
-async function attemptSilentRefresh(): Promise<boolean> {
+async function attemptSilentRefresh(): Promise<RefreshResult> {
   if (isRefreshing && refreshPromise) {
     return refreshPromise;
   }
 
+  const storedRefreshToken = tokenManager.getRefreshToken();
+  if (!storedRefreshToken) {
+    return { success: false, isDefinitiveAuthFailure: false };
+  }
+
   isRefreshing = true;
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshResult> => {
     try {
       const rawBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
       const baseWithoutV1 = rawBase.endsWith('/api/v1') ? rawBase.slice(0, -7) : rawBase;
       const refreshUrl = `${baseWithoutV1}/api/v1/auth/refresh`;
-      const storedRefreshToken = tokenManager.getRefreshToken();
 
       const response = await fetch(refreshUrl, {
         method: 'POST',
@@ -116,11 +147,15 @@ async function attemptSilentRefresh(): Promise<boolean> {
       const data = await response.json().catch(() => ({}));
       if (response.ok && data?.success === true && data?.data?.accessToken) {
         tokenManager.setTokens(data.data.accessToken, data.data.refreshToken);
-        return true;
+        return { success: true };
       }
-      return false;
+
+      // 401 or 403 means the refresh token has definitively expired or was revoked
+      const isDefinitive = response.status === 401 || response.status === 403;
+      return { success: false, isDefinitiveAuthFailure: isDefinitive };
     } catch {
-      return false;
+      // Network error or timeout — server waking up, NOT an auth failure
+      return { success: false, isDefinitiveAuthFailure: false };
     } finally {
       isRefreshing = false;
       refreshPromise = null;
@@ -184,16 +219,23 @@ export async function apiClient<T>(
 
   // If 401 received and not an explicit auth attempt, silently refresh and retry once
   if (response.status === 401 && !isAuthEndpoint && !options._retry) {
-    const refreshed = await attemptSilentRefresh();
-    if (refreshed) {
+    const refreshResult = await attemptSilentRefresh();
+    if (refreshResult.success) {
+      const freshToken = tokenManager.getAccessToken();
+      const retryHeaders = new Headers(options.headers || {});
+      if (freshToken) {
+        retryHeaders.set('Authorization', `Bearer ${freshToken}`);
+      }
       return apiClient<T>(endpoint, {
         ...options,
+        headers: retryHeaders,
         _retry: true,
       });
     }
 
     // Refresh token expired or session terminated — notify context
-    if (typeof window !== 'undefined') {
+    if (refreshResult.isDefinitiveAuthFailure && typeof window !== 'undefined') {
+      tokenManager.clearTokens();
       window.dispatchEvent(new CustomEvent('cabledesk:session_expired'));
     }
   }

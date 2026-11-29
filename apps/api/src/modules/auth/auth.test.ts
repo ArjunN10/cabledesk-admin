@@ -191,4 +191,49 @@ describe('Auth & RBAC Integration Tests', () => {
     expect(superBody.success).toBe(true);
     expect(Array.isArray(superBody.data)).toBe(true);
   });
+
+  it('should allow concurrent refresh within rotation grace period without false reuse detection', async () => {
+    process.env.TEST_GRACE_PERIOD_SECONDS = '30';
+    try {
+      const passwordHash = await hashPassword('ValidPassword123!');
+      await UserModel.create({
+        name: 'Concurrent Admin',
+        email: 'concurrent@cabledesk.com',
+        phone: '+919876543299',
+        passwordHash,
+        role: UserRole.ADMIN,
+        status: UserStatus.ACTIVE,
+        tokenVersion: 0,
+        failedLoginCount: 0,
+      });
+
+      const loginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'concurrent@cabledesk.com', password: 'ValidPassword123!' });
+
+      const cookies = (loginRes.headers['set-cookie'] as unknown) as string[];
+      const refreshCookie = cookies.find((c) => c.startsWith('refresh_token='))!;
+      const rawRefreshToken = refreshCookie.split(';')[0]?.replace('refresh_token=', '');
+
+      // Tab 1 / Request 1 rotates the refresh token
+      const tab1Res = await request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Cookie', [`refresh_token=${rawRefreshToken}`]);
+
+      expect(tab1Res.status).toBe(200);
+
+      // Tab 2 / Concurrent Request 2 in flight presents the same token within grace period
+      const tab2Res = await request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Cookie', [`refresh_token=${rawRefreshToken}`]);
+
+      // Must succeed and NOT throw TOKEN_REUSE_DETECTED
+      expect(tab2Res.status).toBe(200);
+      const tab2Body = tab2Res.body as { success: boolean; data: { accessToken: string } };
+      expect(tab2Body.success).toBe(true);
+      expect(tab2Body.data.accessToken).toBeDefined();
+    } finally {
+      delete process.env.TEST_GRACE_PERIOD_SECONDS;
+    }
+  });
 });

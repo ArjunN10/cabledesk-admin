@@ -27,20 +27,33 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    return tokenManager.getUser<AuthUser>();
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    return !tokenManager.getUser();
+  });
   const router = useRouter();
 
   const refreshUser = useCallback(async () => {
+    const hasExistingSession = !!(tokenManager.getAccessToken() || tokenManager.getRefreshToken());
     try {
       const res = await apiClient<{ user: AuthUser }>('/api/v1/auth/me');
       if (res.data?.user) {
         setUser(res.data.user);
-      } else {
+        tokenManager.setUser(res.data.user);
+      } else if (!hasExistingSession) {
         setUser(null);
+        tokenManager.setUser(null);
       }
     } catch {
-      setUser(null);
+      // ONLY wipe user state if there is NO stored refresh token at all.
+      // If the user has a stored refresh token and this was a transient network error
+      // (e.g. Render waking up, brief offline), keep the existing user session intact!
+      if (!tokenManager.getRefreshToken()) {
+        setUser(null);
+        tokenManager.setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -50,21 +63,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshUser();
   }, [refreshUser]);
 
-  // Proactively refresh tokens every 10 minutes (before 15m access token expiry) while user is active
+  // Proactively refresh tokens every 2 hours while user is active (access token lasts 24h)
   useEffect(() => {
     if (!user) return;
     const interval = setInterval(() => {
       void refreshUser();
-    }, 10 * 60 * 1000); // 10 minutes
+    }, 2 * 60 * 60 * 1000); // 2 hours
     return () => clearInterval(interval);
   }, [user, refreshUser]);
 
-  // On tab visibility change or focus, silently verify and refresh session
+  // On tab visibility change or focus, silently verify session at most once every 15 minutes
+  const lastVerifiedRef = React.useRef<number>(Date.now());
   useEffect(() => {
     if (!user) return;
     const handleFocus = () => {
       if (document.visibilityState === 'visible') {
-        void refreshUser();
+        const now = Date.now();
+        if (now - lastVerifiedRef.current > 15 * 60 * 1000) {
+          lastVerifiedRef.current = now;
+          void refreshUser();
+        }
       }
     };
     window.addEventListener('visibilitychange', handleFocus);
@@ -108,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.data.user) {
       setUser(res.data.user);
+      tokenManager.setUser(res.data.user);
       if (res.data.user.role === UserRole.COLLECTION_AGENT) {
         router.push('/agent');
       } else {
@@ -130,6 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.data.user) {
       setUser(res.data.user);
+      tokenManager.setUser(res.data.user);
       if (res.data.user.role === UserRole.COLLECTION_AGENT) {
         router.push('/agent');
       } else {

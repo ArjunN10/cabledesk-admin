@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { env } from '../../config/env.js';
 import { userRepository, type UserRepository } from '../users/user.repository.js';
 import { authRepository, type AuthRepository } from './auth.repository.js';
 import { verifyPassword, hashPassword, validatePasswordStrength } from '../../core/security/password.js';
@@ -175,8 +176,48 @@ export class AuthService {
     const tokenHash = hashToken(rawRefreshToken);
     const session = await this.authRepo.findSessionByHash(tokenHash);
 
-    // Reuse detection: If session was already rotated and replaced, or not found but was a replaced token
+    // Grace Period Leeway for Token Rotation (RFC 6819 Section 5.2.2.3)
+    // Allows multi-tab and concurrent requests in flight to rotate safely without false positives
+    const gracePeriodMs =
+      env.NODE_ENV === 'test'
+        ? (process.env.TEST_GRACE_PERIOD_SECONDS ? parseInt(process.env.TEST_GRACE_PERIOD_SECONDS, 10) : 0) * 1000
+        : (env.JWT_ROTATION_GRACE_SECONDS ?? 30) * 1000;
+
+    // Reuse detection: If session was already rotated and replaced
     if (session?.replacedBy) {
+      const timeSinceRotation = session.updatedAt
+        ? Date.now() - new Date(session.updatedAt).getTime()
+        : Infinity;
+
+      if (timeSinceRotation < gracePeriodMs) {
+        const user = await this.userRepo.findById(session.userId.toString());
+        if (user && user.status !== UserStatus.DISABLED && !user.deletedAt) {
+          const newRawRefreshToken = crypto.randomBytes(40).toString('hex');
+          const newTokenHash = hashToken(newRawRefreshToken);
+          const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+
+          await this.authRepo.createSession({
+            userId: user._id,
+            tokenHash: newTokenHash,
+            family: session.family,
+            userAgent: meta.userAgent,
+            ip: meta.ip,
+            expiresAt,
+          });
+
+          const accessToken = signAccessToken({
+            userId: user._id.toString(),
+            role: user.role,
+            tokenVersion: user.tokenVersion,
+          });
+
+          return {
+            accessToken,
+            refreshToken: newRawRefreshToken,
+          };
+        }
+      }
+
       await this.authRepo.revokeFamily(session.family);
       await createAuditLog({
         actorId: session.userId,
@@ -192,6 +233,39 @@ export class AuthService {
     if (!session) {
       const replacedSession = await this.authRepo.findReplacedSession(tokenHash);
       if (replacedSession) {
+        const timeSinceRotation = replacedSession.updatedAt
+          ? Date.now() - new Date(replacedSession.updatedAt).getTime()
+          : Infinity;
+
+        if (timeSinceRotation < gracePeriodMs) {
+          const user = await this.userRepo.findById(replacedSession.userId.toString());
+          if (user && user.status !== UserStatus.DISABLED && !user.deletedAt) {
+            const newRawRefreshToken = crypto.randomBytes(40).toString('hex');
+            const newTokenHash = hashToken(newRawRefreshToken);
+            const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+
+            await this.authRepo.createSession({
+              userId: user._id,
+              tokenHash: newTokenHash,
+              family: replacedSession.family,
+              userAgent: meta.userAgent,
+              ip: meta.ip,
+              expiresAt,
+            });
+
+            const accessToken = signAccessToken({
+              userId: user._id.toString(),
+              role: user.role,
+              tokenVersion: user.tokenVersion,
+            });
+
+            return {
+              accessToken,
+              refreshToken: newRawRefreshToken,
+            };
+          }
+        }
+
         // TOKEN REUSE DETECTED! Revoke entire family!
         await this.authRepo.revokeFamily(replacedSession.family);
         await createAuditLog({
