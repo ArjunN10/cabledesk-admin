@@ -1,0 +1,120 @@
+import { z } from 'zod';
+import { ClientStatus, SuspensionType, ServiceType, PaymentMethod, CollectionType } from '@cabledesk/shared';
+
+export const ClientSubscriptionInputSchema = z.object({
+  serviceType: z.nativeEnum(ServiceType),
+  providerId: z.string().min(1, 'Provider ID is required'),
+  planId: z.string().optional(),
+  amountMinor: z.number().int().min(0).optional(),
+  planName: z.string().trim().optional(),
+  boxNumber: z.string().trim().optional(),
+  macId: z.string().trim().optional(),
+  additionalProviderIds: z.array(z.string()).max(5).optional(),
+  startedAt: z.coerce.date().optional(),
+});
+
+export const CreateClientSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters'),
+  address: z.string().trim().min(3, 'Address must be at least 3 characters'),
+  phone: z
+    .string()
+    .trim()
+    .min(7, 'Phone number must be at least 7 characters')
+    .max(15, 'Phone number cannot exceed 15 characters'),
+  whatsapp: z.string().trim().optional(),
+  email: z.string().trim().email('Invalid email address').optional().or(z.literal('')),
+  macId: z.string().trim().optional(),
+  additionalProviderIds: z.array(z.string()).max(5).optional(),
+  collectionType: z.nativeEnum(CollectionType).default(CollectionType.AGENT),
+  assignedAgentId: z.string().optional().or(z.literal('')),
+  activationDate: z.coerce.date().optional(),
+  billingStartMonth: z
+    .object({
+      year: z.number().int().min(2000).max(2100),
+      month: z.number().int().min(1).max(12),
+    })
+    .optional(),
+  monthlyAmountMinor: z.number().int().min(0).optional(),
+  subscriptions: z
+    .array(ClientSubscriptionInputSchema)
+    .min(1, 'At least one subscription (Internet or Cable TV) is required'),
+  notes: z.string().trim().optional(),
+  initialPaymentMinor: z.number().int().min(0).optional(),
+  initialPaymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  initialPaymentNote: z.string().trim().optional(),
+  initialWalletTopupMinor: z.number().int().min(0).optional(),
+});
+
+export const UpdateClientSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').optional(),
+  address: z.string().trim().min(3, 'Address must be at least 3 characters').optional(),
+  phone: z.string().trim().min(7).max(15).optional(),
+  whatsapp: z.string().trim().optional(),
+  email: z.string().trim().email('Invalid email address').optional().or(z.literal('')),
+  collectionType: z.nativeEnum(CollectionType).optional(),
+  assignedAgentId: z.string().nullable().optional(),
+  notes: z.string().trim().optional(),
+  monthlyAmountMinor: z.number().int().min(0).optional(),
+  macId: z.string().trim().optional(),
+  additionalProviderIds: z.array(z.string()).max(5).optional(),
+  subscriptions: z.array(ClientSubscriptionInputSchema).optional(),
+});
+
+export const SuspendClientSchema = z.object({
+  type: z.nativeEnum(SuspensionType),
+  reason: z.string().trim().min(3, 'Suspension reason is required'),
+  from: z.coerce.date().optional(),
+  until: z.coerce.date().optional(),
+  confirmationName: z.string().trim().optional(),
+});
+
+export const AddRemarkSchema = z.object({
+  text: z.string().trim().min(1, 'Remark cannot be empty'),
+});
+
+export const ClientListQuerySchema = z.object({
+  q: z.string().optional(),
+  status: z.nativeEnum(ClientStatus).optional(),
+  collectionType: z.nativeEnum(CollectionType).optional(),
+  assignedAgentId: z.string().optional(),
+  paymentState: z.string().optional(),
+  page: z
+    .string()
+    .optional()
+    .transform((v) => (v ? parseInt(v, 10) : 1))
+    .pipe(z.number().int().min(1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((v) => (v ? parseInt(v, 10) : 20))
+    .pipe(z.number().int().min(1).max(100)),
+  sortBy: z.string().optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+});
+
+export const Client360QuerySchema = z.object({
+  year: z
+    .string()
+    .optional()
+    .transform((v) => (v ? parseInt(v, 10) : new Date().getFullYear()))
+    .pipe(z.number().int().min(2000).max(2100)),
+});
+
+export const RequestCollectionEditSchema = z.object({
+  paymentId: z.string().optional(),
+  reason: z.string().trim().min(3, 'Please provide a valid reason (min 3 characters)'),
+});
+
+export const ApproveCollectionEditSchema = z.object({
+  paymentId: z.string().optional(),
+  reason: z.string().trim().optional(),
+});
+
+export const CorrectCollectionSchema = z.object({
+  paymentId: z.string().optional(),
+  amountMinor: z.number().int().positive('Collection amount must be greater than zero'),
+  method: z.nativeEnum(PaymentMethod),
+  referenceNo: z.string().trim().optional(),
+  remarks: z.string().trim().optional(),
+});
+

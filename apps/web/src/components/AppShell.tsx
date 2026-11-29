@@ -1,0 +1,1228 @@
+'use client';
+
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/auth-context';
+import { useBrand } from '@/lib/brand-context';
+import { apiClient } from '@/lib/api-client';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Tooltip, TooltipProvider } from '@/components/Tooltip';
+import { UserRole } from '@cabledesk/shared';
+import {
+  Tv,
+  LayoutDashboard,
+  Home,
+  Users,
+  UserCog,
+  BarChart3,
+  Layers,
+  Settings,
+  LogOut,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Search,
+  Bell,
+  Menu,
+  X,
+  Smartphone,
+  ExternalLink,
+  ListFilter,
+  UserPlus,
+  ShieldCheck,
+  CheckCheck,
+} from 'lucide-react';
+
+interface AppShellProps {
+  children: React.ReactNode;
+}
+
+interface SubNavItem {
+  label: string;
+  href: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  active: boolean;
+}
+
+interface NavItem {
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  active: boolean;
+  badge?: string;
+  subItems?: SubNavItem[];
+}
+
+interface NavGroup {
+  group: string;
+  items: NavItem[];
+}
+
+interface HeaderNotificationItem {
+  _id: string;
+  title: string;
+  message: string;
+  type: string;
+  read: boolean;
+  createdAt: string;
+  metadata?: {
+    clientId?: string;
+    clientCode?: string;
+    clientName?: string;
+    amountMinor?: number;
+    year?: number;
+    month?: number;
+    [key: string]: string | number | boolean | undefined;
+  };
+}
+
+export function AppShell({ children }: AppShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const { businessName, logo: brandLogo } = useBrand();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Expandable state for items with subItems (Client Management & User Management)
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({
+    'Client Management': true,
+    'User Management': true,
+  });
+
+  // Notification popover & real-time badge state
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [headerNotifs, setHeaderNotifs] = useState<HeaderNotificationItem[]>([]);
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  const fetchHeaderNotifications = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await apiClient<HeaderNotificationItem[]>('/api/v1/notifications?limit=6');
+      if (res.success && res.data) {
+        const sorted = [...res.data].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        setHeaderNotifs(sorted);
+        setUnreadNotifCount(res.unreadCount ?? 0);
+      }
+    } catch {
+      // Non-blocking
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void fetchHeaderNotifications();
+    const interval = setInterval(() => {
+      void fetchHeaderNotifications();
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [fetchHeaderNotifications]);
+
+  // Click outside listener for notification popover
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    if (notifOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [notifOpen]);
+
+  const handleQuickMarkAsRead = async (id: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    try {
+      await apiClient(`/api/v1/notifications/${id}/read`, { method: 'PATCH' });
+      setHeaderNotifs((prev: HeaderNotificationItem[]): HeaderNotificationItem[] =>
+        prev.map((item) => (item._id === id ? { ...item, read: true } : item))
+      );
+      setUnreadNotifCount((prev) => Math.max(0, prev - 1));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleQuickMarkAllAsRead = async () => {
+    try {
+      await apiClient('/api/v1/notifications/read-all', { method: 'POST' });
+      setHeaderNotifs((prev: HeaderNotificationItem[]): HeaderNotificationItem[] =>
+        prev.map((item) => ({ ...item, read: true }))
+      );
+      setUnreadNotifCount(0);
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleExpand = (label: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setExpandedItems((prev) => ({
+      ...prev,
+      [label]: !prev[label],
+    }));
+  };
+
+  // Keep active section expanded
+  useEffect(() => {
+    if (pathname.startsWith('/clients')) {
+      setExpandedItems((prev) => ({ ...prev, 'Client Management': true }));
+    }
+    if (pathname.startsWith('/users')) {
+      setExpandedItems((prev) => ({ ...prev, 'User Management': true }));
+    }
+  }, [pathname]);
+
+  // Dynamically compute role-scoped navigation groups strictly with allowed/created modules
+  const navGroups: NavGroup[] = useMemo(() => {
+    const role = user?.role || UserRole.SUPER_ADMIN;
+
+    if (role === UserRole.COLLECTION_AGENT) {
+      return [
+        {
+          group: 'CORE PLATFORM',
+          items: [
+            {
+              label: 'Home',
+              href: '/agent',
+              icon: Home,
+              active: pathname === '/agent' || pathname === '/',
+            },
+            {
+              label: 'Client Management',
+              href: '/clients',
+              icon: Users,
+              badge: '20',
+              active: pathname.startsWith('/clients'),
+              subItems: [
+                {
+                  label: 'Client Directory',
+                  href: '/clients',
+                  icon: ListFilter,
+                  active: pathname === '/clients',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          group: 'OPERATIONS',
+          items: [
+            {
+              label: 'Notifications',
+              href: '/notifications',
+              icon: Bell,
+              badge: unreadNotifCount > 0 ? String(unreadNotifCount) : undefined,
+              active: pathname.startsWith('/notifications'),
+            },
+          ],
+        },
+      ];
+    }
+
+    if (role === UserRole.ADMIN) {
+      return [
+        {
+          group: 'CORE PLATFORM',
+          items: [
+            {
+              label: 'Dashboard',
+              href: '/',
+              icon: LayoutDashboard,
+              active: pathname === '/',
+            },
+            {
+              label: 'Client Management',
+              href: '/clients',
+              icon: Users,
+              badge: '40',
+              active: pathname.startsWith('/clients'),
+              subItems: [
+                {
+                  label: 'Client Directory',
+                  href: '/clients',
+                  icon: ListFilter,
+                  active: pathname === '/clients',
+                },
+                {
+                  label: 'Add Client',
+                  href: '/clients/new',
+                  icon: UserPlus,
+                  active: pathname === '/clients/new',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          group: 'OPERATIONS',
+          items: [
+            {
+              label: 'Reports Module',
+              href: '/reports',
+              icon: BarChart3,
+              active: pathname.startsWith('/reports'),
+            },
+            {
+              label: 'Service Management',
+              href: '/services',
+              icon: Layers,
+              active: pathname.startsWith('/services'),
+            },
+            {
+              label: 'Notifications',
+              href: '/notifications',
+              icon: Bell,
+              badge: unreadNotifCount > 0 ? String(unreadNotifCount) : undefined,
+              active: pathname.startsWith('/notifications'),
+            },
+          ],
+        },
+      ];
+    }
+
+    // Default & SUPER_ADMIN: Exactly the 6 requested modules with nested list/create options
+    return [
+      {
+        group: 'CORE PLATFORM',
+        items: [
+          {
+            label: 'Dashboard',
+            href: '/',
+            icon: LayoutDashboard,
+            active: pathname === '/',
+          },
+          {
+            label: 'Client Management',
+            href: '/clients',
+            icon: Users,
+            badge: '40',
+            active: pathname.startsWith('/clients'),
+            subItems: [
+              {
+                label: 'Client Directory',
+                href: '/clients',
+                icon: ListFilter,
+                active: pathname === '/clients',
+              },
+              {
+                label: 'Add Client',
+                href: '/clients/new',
+                icon: UserPlus,
+                active: pathname === '/clients/new',
+              },
+            ],
+          },
+          {
+            label: 'User Management',
+            href: '/users',
+            icon: UserCog,
+            active: pathname.startsWith('/users'),
+            subItems: [
+              {
+                label: 'Staff Directory',
+                href: '/users',
+                icon: ShieldCheck,
+                active: pathname === '/users',
+              },
+              {
+                label: 'Add Staff Member',
+                href: '/users/new',
+                icon: UserPlus,
+                active: pathname === '/users/new',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        group: 'OPERATIONS & SYSTEM',
+        items: [
+          {
+            label: 'Reports Module',
+            href: '/reports',
+            icon: BarChart3,
+            active: pathname.startsWith('/reports'),
+          },
+          {
+            label: 'Service Management',
+            href: '/services',
+            icon: Layers,
+            active: pathname.startsWith('/services'),
+          },
+          {
+            label: 'Notifications',
+            href: '/notifications',
+            icon: Bell,
+            badge: unreadNotifCount > 0 ? String(unreadNotifCount) : undefined,
+            active: pathname.startsWith('/notifications'),
+          },
+          {
+            label: 'Settings',
+            href: '/settings',
+            icon: Settings,
+            active: pathname.startsWith('/settings'),
+          },
+        ],
+      },
+    ];
+  }, [user?.role, pathname, unreadNotifCount]);
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchQuery.trim()) {
+      router.push(`/clients?q=${encodeURIComponent(searchQuery.trim())}`);
+    }
+  };
+
+  return (
+    <TooltipProvider>
+      <div className="h-screen w-screen overflow-hidden bg-[var(--canvas-bg)] text-slate-900 dark:text-slate-100 flex p-3 sm:p-4 gap-3 sm:gap-4 font-sans selection:bg-cyan-500/30 selection:text-cyan-200 relative transition-colors duration-300">
+        {/* 4 large softly blurred moving radial gradient orbs for specular glass refraction */}
+        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+          <div className="absolute -top-32 -left-20 w-[42rem] h-[42rem] bg-[var(--orb-indigo)] rounded-full blur-[130px] ambient-orb-1" />
+          <div className="absolute top-1/4 -right-20 w-[38rem] h-[38rem] bg-[var(--orb-cyan)] rounded-full blur-[125px] ambient-orb-2" />
+          <div className="absolute bottom-10 left-1/4 w-[45rem] h-[35rem] bg-[var(--orb-violet)] rounded-full blur-[140px] ambient-orb-3" />
+          <div className="absolute -bottom-40 right-10 w-[35rem] h-[35rem] bg-[var(--orb-teal)] rounded-full blur-[130px]" />
+        </div>
+
+        {/* Floating Glass Sidebar (Desktop) - 100% FIXED & NON-SCROLLING */}
+        <aside
+          className={`hidden md:flex flex-col z-20 h-full shrink-0 transition-all duration-300 rounded-3xl glass-panel shadow-2xl p-3.5 select-none ${
+            collapsed ? 'w-20 overflow-visible' : 'w-64'
+          }`}
+        >
+          {/* Brand Header */}
+          <div className="pb-3 mb-2 border-b border-slate-200/80 dark:border-white/10 shrink-0">
+            {collapsed ? (
+              <div className="flex flex-col items-center gap-2.5 w-full">
+                <Link
+                  href={user?.role === UserRole.COLLECTION_AGENT ? '/agent' : '/'}
+                  className="group flex items-center justify-center"
+                  title={businessName}
+                >
+                  <div className="relative flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 via-teal-500 to-indigo-600 p-[1.5px] shadow-lg shadow-cyan-500/25 shrink-0 group-hover:scale-105 transition-transform overflow-hidden">
+                    <div className="w-full h-full bg-white/95 dark:bg-slate-950/90 rounded-2xl flex items-center justify-center overflow-hidden">
+                      {brandLogo ? (
+                        <img src={brandLogo} alt={businessName} className="w-full h-full object-contain p-1 rounded-xl" />
+                      ) : (
+                        <Tv className="w-5 h-5 text-cyan-500 dark:text-cyan-300 stroke-[2.2]" />
+                      )}
+                    </div>
+                  </div>
+                </Link>
+
+                <Tooltip content="Expand sidebar" side="right">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(false)}
+                    className="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    aria-label="Expand sidebar"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </Tooltip>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between w-full">
+                <Link
+                  href={user?.role === UserRole.COLLECTION_AGENT ? '/agent' : '/'}
+                  className="flex items-center gap-3 overflow-hidden group min-w-0"
+                >
+                  <div className="relative flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-500 via-teal-500 to-indigo-600 p-[1px] shadow-lg shadow-cyan-500/25 shrink-0 group-hover:scale-105 transition-transform overflow-hidden">
+                    <div className="w-full h-full bg-white/90 dark:bg-slate-950/80 rounded-2xl flex items-center justify-center overflow-hidden">
+                      {brandLogo ? (
+                        <img src={brandLogo} alt={businessName} className="w-full h-full object-contain p-1 rounded-xl" />
+                      ) : (
+                        <Tv className="w-5 h-5 text-cyan-500 dark:text-cyan-300 stroke-[2.2]" />
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-sm font-black tracking-tight text-slate-900 dark:text-[#F8FAFC] truncate" title={businessName}>
+                        {businessName}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 dark:text-[#94A3B8] font-mono tracking-wide truncate">
+                      Telecom &amp; ISP Ops
+                    </span>
+                  </div>
+                </Link>
+
+                <Tooltip content="Collapse sidebar" side="right">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    className="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    aria-label="Collapse sidebar"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+
+          {/* Grouped Navigation Links with Sub-menus */}
+          <div className={`flex-1 space-y-3 pr-1 ${collapsed ? 'overflow-visible' : 'overflow-y-auto'}`}>
+            {navGroups.map((group) => (
+              <div key={group.group} className="space-y-1">
+                {!collapsed && (
+                  <div className="px-3 text-[10px] font-bold tracking-widest text-slate-500 dark:text-[#94A3B8]/80 uppercase">
+                    {group.group}
+                  </div>
+                )}
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const hasSub = Boolean(item.subItems && item.subItems.length > 0);
+                  const isExpanded = expandedItems[item.label] ?? false;
+
+                  if (collapsed) {
+                    if (hasSub) {
+                      return (
+                        <div key={item.label} className="group relative">
+                          <Link
+                            href={item.href}
+                            className={`flex items-center justify-center w-full py-2.5 rounded-2xl text-xs font-semibold transition-all ${
+                              item.active
+                                ? 'glass-pill-active'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10'
+                            }`}
+                          >
+                            <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${item.active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                          </Link>
+
+                          {/* Interactive Flyout Popover Menu */}
+                          <div className="invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-all duration-150 absolute left-full top-0 ml-3 z-50 w-60 rounded-2xl p-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/15 shadow-2xl shadow-black/40 pointer-events-none group-hover:pointer-events-auto before:content-[''] before:absolute before:-left-4 before:top-0 before:w-4 before:h-full">
+                            {/* Flyout Header */}
+                            <div className="px-2 py-1.5 mb-2 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+                              <Link
+                                href={item.href}
+                                className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2 hover:text-cyan-500 dark:hover:text-cyan-300 transition"
+                              >
+                                <div className="w-6 h-6 rounded-lg bg-cyan-500/10 dark:bg-cyan-500/20 flex items-center justify-center">
+                                  <Icon className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300" />
+                                </div>
+                                <span>{item.label}</span>
+                              </Link>
+                              {item.badge && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Interactive Sub-items List (Selectable & Clickable) */}
+                            <div className="flex flex-col gap-1">
+                              {item.subItems?.map((s) => {
+                                const SubIcon = s.icon;
+                                return (
+                                  <Link
+                                    key={s.label}
+                                    href={s.href}
+                                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all group/sub ${
+                                      s.active
+                                        ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30 font-bold'
+                                        : 'text-slate-700 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-white hover:bg-slate-100/90 dark:hover:bg-white/10'
+                                    }`}
+                                  >
+                                    {SubIcon && (
+                                      <SubIcon className="w-3.5 h-3.5 shrink-0 opacity-75 group-hover/sub:opacity-100 group-hover/sub:scale-110 group-hover/sub:text-cyan-400 transition" />
+                                    )}
+                                    <span className="truncate">{s.label}</span>
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    // For items without subItems (Dashboard, Reports, Services, Notifications, Settings)
+                    return (
+                      <Tooltip key={item.label} side="right" content={item.label}>
+                        <Link
+                          href={item.href}
+                          className={`flex items-center justify-center w-full py-2.5 rounded-2xl text-xs font-semibold transition-all group ${
+                            item.active
+                              ? 'glass-pill-active'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10'
+                          }`}
+                        >
+                          <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${item.active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                        </Link>
+                      </Tooltip>
+                    );
+                  }
+
+                  return (
+                    <div key={item.label} className="space-y-1">
+                      {/* Main Item Row */}
+                      <div className="flex items-center gap-1">
+                        <Link
+                          href={item.href}
+                          className={`flex-1 flex items-center gap-3 px-3 py-2 rounded-2xl text-xs font-semibold transition-all group ${
+                            item.active
+                              ? 'glass-pill-active'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10'
+                          }`}
+                        >
+                          <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${item.active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                          <span className="flex-1 truncate">{item.label}</span>
+                          {item.badge && (
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                item.active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-cyan-500/10 text-cyan-600 dark:bg-white/10 dark:text-cyan-300 border border-cyan-500/20 dark:border-white/10'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </Link>
+
+                        {/* Chevron for expandable sub-items */}
+                        {hasSub && (
+                          <button
+                            type="button"
+                            onClick={(e) => toggleExpand(item.label, e)}
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
+                            title={isExpanded ? 'Collapse sub-menu' : 'Expand sub-menu'}
+                          >
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                isExpanded ? 'rotate-180 text-cyan-400' : ''
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Nested Sub-items (List & Create) */}
+                      {hasSub && isExpanded && (
+                        <div className="ml-5 pl-3 border-l border-slate-300/60 dark:border-white/15 space-y-1 my-1 animate-in fade-in-0 duration-150">
+                          {item.subItems?.map((sub) => {
+                            const SubIcon = sub.icon;
+                            return (
+                              <Link
+                                key={sub.label}
+                                href={sub.href}
+                                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition group ${
+                                  sub.active
+                                    ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
+                                }`}
+                              >
+                                {SubIcon && <SubIcon className="w-3.5 h-3.5 shrink-0 opacity-75 group-hover:opacity-100 group-hover:scale-110 transition" />}
+                                <span className="truncate">{sub.label}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          {/* Sidebar Footer User Card */}
+          <div className="pt-3 mt-1 border-t border-slate-200/80 dark:border-white/10 shrink-0">
+            <div
+              className={`flex items-center gap-2.5 p-2 rounded-2xl bg-slate-200/40 dark:bg-white/[0.04] border border-slate-300/60 dark:border-white/10 ${
+                collapsed ? 'justify-center' : ''
+              }`}
+            >
+              <div className="relative">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-md">
+                  {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
+                </div>
+                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950" />
+              </div>
+              {!collapsed && (
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                    {user?.name || 'Super Admin'}
+                  </div>
+                  <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate flex items-center gap-1">
+                    <span>{user?.role || 'SUPER_ADMIN'}</span>
+                  </div>
+                </div>
+              )}
+              {!collapsed && (
+                <Tooltip content="Sign out of operator session">
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="p-1.5 text-slate-400 hover:text-rose-500 transition cursor-pointer rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/5"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Floating Glass Island - SCROLLABLE CONTENT VIEWPORT */}
+        <div className="flex-1 h-full flex flex-col min-w-0 relative z-10 overflow-hidden">
+          {/* Floating Top Bar (Fixed at top of content area) */}
+          <header className="h-14 sm:h-16 shrink-0 px-3 sm:px-6 rounded-2xl sm:rounded-3xl glass-panel shadow-lg flex items-center justify-between gap-2 sm:gap-4 mb-3">
+            {/* Left: Mobile Brand & Search Bar */}
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              {/* Mobile-only Brand Pill */}
+              <Link
+                href={user?.role === UserRole.COLLECTION_AGENT ? '/agent' : '/'}
+                className="flex md:hidden items-center gap-2 shrink-0 group min-w-0 max-w-[160px]"
+              >
+                <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-teal-500 to-indigo-600 p-[1px] shadow-md shadow-cyan-500/20 overflow-hidden shrink-0">
+                  <div className="w-full h-full bg-white dark:bg-slate-950 rounded-xl flex items-center justify-center overflow-hidden">
+                    {brandLogo ? (
+                      <img src={brandLogo} alt={businessName} className="w-full h-full object-contain p-0.5 rounded-lg" />
+                    ) : (
+                      <Tv className="w-4 h-4 text-cyan-500 dark:text-cyan-300 stroke-[2.2]" />
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-xs font-black tracking-tight text-slate-900 dark:text-[#F8FAFC] truncate" title={businessName}>
+                    {businessName}
+                  </span>
+                  <span className="text-[9px] text-cyan-600 dark:text-cyan-400 font-mono font-bold leading-none">
+                    Telecom &amp; ISP
+                  </span>
+                </div>
+              </Link>
+
+              {/* Search Bar - Responsive */}
+              <div className="relative flex-1 max-w-md">
+                <Search className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 w-3.5 sm:w-4 h-3.5 sm:h-4 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Search clients, code, boxes..."
+                  className="w-full pl-9 sm:pl-10 pr-8 sm:pr-10 py-1.5 sm:py-2 rounded-full bg-white/60 dark:bg-white/[0.04] border border-slate-300/80 dark:border-white/10 text-xs text-slate-900 dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition"
+                />
+                <Tooltip content="Press Enter to filter clients across the system">
+                  <span className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-200/60 dark:bg-white/10 text-slate-500 dark:text-slate-400 cursor-help">
+                    ↵
+                  </span>
+                </Tooltip>
+              </div>
+            </div>
+
+            {/* Right Header Action Items */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {/* Replica Set Live Indicator */}
+              <Tooltip content="MongoDB replica set 'rs0' connected with multi-document ACID transactions">
+                <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full glass-pill text-xs font-semibold text-emerald-600 dark:text-emerald-400 cursor-help">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                  <span>Replica Set Live</span>
+                </div>
+              </Tooltip>
+
+              {/* Mobile-only Live Indicator */}
+              <div className="lg:hidden flex items-center p-1.5 rounded-full glass-pill" title="Replica Set Live">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
+              </div>
+
+              {/* Interactive Notification Bell Popover */}
+              <div className="relative" ref={notifRef}>
+                <Tooltip content={unreadNotifCount > 0 ? `${unreadNotifCount} unread system alerts` : 'System alerts & real-time telemetry'}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen(!notifOpen);
+                      if (!notifOpen) void fetchHeaderNotifications();
+                    }}
+                    className={`p-2 rounded-full glass-pill transition cursor-pointer relative ${
+                      notifOpen
+                        ? 'bg-cyan-500/20 text-cyan-500 border-cyan-500/40 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    }`}
+                    title="Toggle System Notifications"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadNotifCount > 0 ? (
+                      <span className="absolute -top-1 -right-1 px-1.5 py-0.2 min-w-4.5 h-4.5 rounded-full bg-rose-500 text-white font-mono text-[9px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-slate-900 animate-pulse">
+                        {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                      </span>
+                    ) : (
+                      <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                    )}
+                  </button>
+                </Tooltip>
+
+                {/* Dropdown Popover */}
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2.5 w-80 sm:w-96 rounded-3xl glass-panel shadow-2xl border border-slate-300/80 dark:border-white/15 p-4 space-y-3 z-50 animate-in fade-in-0 zoom-in-95 duration-150 backdrop-blur-2xl bg-white/95 dark:bg-slate-950/95">
+                    {/* Popover Header */}
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-200/80 dark:border-white/10">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500">
+                          <Bell className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-black tracking-tight text-slate-900 dark:text-white">
+                          System Alerts
+                        </span>
+                        {unreadNotifCount > 0 && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                            {unreadNotifCount} new
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {unreadNotifCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickMarkAllAsRead()}
+                            className="text-[10px] font-semibold text-slate-500 hover:text-cyan-500 transition cursor-pointer flex items-center gap-1"
+                          >
+                            <CheckCheck className="w-3 h-3 text-emerald-500" />
+                            <span>Mark all read</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Popover Notification Items List */}
+                    <div className="space-y-2 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+                      {headerNotifs.length === 0 ? (
+                        <div className="py-8 text-center text-slate-400 space-y-1">
+                          <Bell className="w-6 h-6 mx-auto opacity-40 text-cyan-500" />
+                          <p className="text-xs font-semibold">No recent alerts</p>
+                          <p className="text-[10px]">All clients and dues are in healthy status.</p>
+                        </div>
+                      ) : (
+                        headerNotifs.map((n) => {
+                          const isMultiMonth = n.type === 'MULTI_MONTH_OVERDUE';
+                          const isSuspension = n.type === 'SUSPENSION';
+                          const isReinstated = n.type === 'REINSTATEMENT';
+                          const isDue = n.type === 'MONTHLY_DUE_UNPAID' || n.type === 'OVERDUE';
+
+                          return (
+                            <div
+                              key={n._id}
+                              onClick={() => void handleQuickMarkAsRead(n._id)}
+                              className={`p-2.5 rounded-2xl border transition cursor-pointer text-left space-y-1 ${
+                                !n.read
+                                  ? 'bg-cyan-500/5 dark:bg-cyan-500/10 border-cyan-500/30'
+                                  : 'bg-slate-100/60 dark:bg-white/[0.02] border-slate-200/80 dark:border-white/5 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className={`text-[9px] font-mono uppercase tracking-wider font-bold px-1.5 py-0.2 rounded ${
+                                    isMultiMonth
+                                      ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                                      : isSuspension
+                                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                                      : isReinstated
+                                      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                                      : isDue
+                                      ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-400'
+                                      : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                                  }`}
+                                >
+                                  {isMultiMonth
+                                    ? 'CRITICAL OVERDUE'
+                                    : isSuspension
+                                    ? 'SUSPENDED'
+                                    : isReinstated
+                                    ? 'REACTIVATED'
+                                    : isDue
+                                    ? 'DUE UNPAID'
+                                    : 'SYSTEM'}
+                                </span>
+
+                                <span className="text-[9px] text-slate-400 font-mono">
+                                  {new Date(n.createdAt).toLocaleDateString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  })}
+                                </span>
+                              </div>
+
+                              <p className="text-[11px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
+                                {n.title}
+                              </p>
+
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                                {n.message}
+                              </p>
+
+                              {n.metadata?.clientId && (
+                                <div className="pt-1 flex items-center justify-between">
+                                  <Link
+                                    href={`/clients/${n.metadata.clientId}`}
+                                    onClick={() => setNotifOpen(false)}
+                                    className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-0.5"
+                                  >
+                                    <span>View Client Profile</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </Link>
+                                  {n.metadata.clientCode && (
+                                    <span className="text-[9px] font-mono text-slate-400">
+                                      {n.metadata.clientCode}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Popover Footer */}
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 text-center">
+                      <Link
+                        href="/notifications"
+                        onClick={() => setNotifOpen(false)}
+                        className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition font-bold text-xs"
+                      >
+                        <span>Open Full Notification Center</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Theme Toggle (Dark & Light) */}
+              <ThemeToggle />
+            </div>
+          </header>
+
+          {/* Scrollable Content Viewport - INDEPENDENT SCROLL WITH SAFE BOTTOM PADDING */}
+          <main className="flex-1 overflow-y-auto px-1 sm:px-2 pb-28 sm:pb-32 md:pb-6 custom-scrollbar">
+            {children}
+          </main>
+
+          {/* Mobile Navigation Drawer - Futuristic Glass Bottom Sheet (Triggered exclusively from Bottom Nav) */}
+          {mobileMenuOpen && (
+            <div
+              className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60 backdrop-blur-md animate-fade-in"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <div
+                className="rounded-t-[2.5rem] glass-panel bg-white/95 dark:bg-slate-950/95 border-t border-slate-200/80 dark:border-white/20 p-5 sm:p-6 space-y-4 shadow-2xl max-h-[82vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Drag Handle Bar */}
+                <div className="w-12 h-1.5 rounded-full bg-slate-400/40 dark:bg-white/20 mx-auto" />
+
+                {/* Drawer Header */}
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-white/10">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-cyan-500 via-teal-500 to-indigo-600 p-[1px] shadow-md overflow-hidden shrink-0">
+                      <div className="w-full h-full bg-white dark:bg-slate-950 rounded-2xl flex items-center justify-center overflow-hidden">
+                        {brandLogo ? (
+                          <img src={brandLogo} alt={businessName} className="w-full h-full object-contain p-0.5 rounded-xl" />
+                        ) : (
+                          <Tv className="w-4 h-4 text-cyan-500 dark:text-cyan-300 stroke-[2.2]" />
+                        )}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-[#F8FAFC] truncate">{businessName}</h3>
+                      <p className="text-[10px] text-slate-500 dark:text-[#94A3B8]">Platform Navigation &amp; Operations</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-2 rounded-full glass-pill text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    title="Close Menu"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Quick 1-Tap Shortcuts */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Link
+                    href="/clients/new"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-bold transition shadow-sm"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>+ New Client</span>
+                  </Link>
+
+                  <Link
+                    href="/users/new"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition shadow-sm"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>+ New Staff</span>
+                  </Link>
+                </div>
+
+                {/* Navigation Modules & Sub-items with High Contrast */}
+                <div className="space-y-3 pt-1">
+                  {navGroups.map((group) => (
+                    <div key={group.group} className="space-y-1.5">
+                      <div className="px-1 text-[10px] font-bold tracking-widest text-slate-400 dark:text-[#94A3B8] uppercase">
+                        {group.group}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {group.items.map((item) => {
+                          const Icon = item.icon;
+                          const hasSub = Boolean(item.subItems && item.subItems.length > 0);
+
+                          return (
+                            <div key={item.label} className="space-y-1">
+                              <Link
+                                href={item.href}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition ${
+                                  item.active
+                                    ? 'glass-pill-active'
+                                    : 'bg-slate-100/70 dark:bg-white/[0.04] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-200/80 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10'
+                                }`}
+                              >
+                                <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-white' : 'text-cyan-500'}`} />
+                                <span className="flex-1">{item.label}</span>
+                                {item.badge && (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </Link>
+
+                              {/* Sub-items (Client Directory, Add Client, Staff Directory, Add Staff Member) */}
+                              {hasSub && (
+                                <div className="grid grid-cols-2 gap-1.5 pl-3">
+                                  {item.subItems!.map((sub) => {
+                                    const SubIcon = sub.icon;
+                                    return (
+                                      <Link
+                                        key={sub.label}
+                                        href={sub.href}
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[11px] font-semibold border transition ${
+                                          sub.active
+                                            ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/40 font-bold'
+                                            : 'bg-white/60 dark:bg-white/[0.02] text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white border-slate-200/60 dark:border-white/5'
+                                        }`}
+                                      >
+                                        {SubIcon && <SubIcon className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400 shrink-0" />}
+                                        <span className="truncate">{sub.label}</span>
+                                      </Link>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Field Agent Portal Quick Switch */}
+                <div className="pt-1">
+                  <Link
+                    href="/agent"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between px-4 py-3 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Smartphone className="w-4 h-4 text-emerald-500" />
+                      <span>Launch Field Agent Portal</span>
+                    </div>
+                    <ExternalLink className="w-4 h-4 text-emerald-500" />
+                  </Link>
+                </div>
+
+                {/* User & Logout Bar */}
+                <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center">
+                      {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {user?.name || 'Super Admin'}
+                      </div>
+                      <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate">
+                        {user?.role || 'SUPER_ADMIN'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void logout();
+                    }}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mobile Sticky Floating Bottom Nav (< md) */}
+          <nav className="md:hidden fixed bottom-3 left-3 right-3 z-40 h-16 rounded-2xl glass-panel flex items-center justify-around px-1 shadow-2xl backdrop-blur-xl border border-white/20 dark:border-white/10">
+            {user?.role === UserRole.COLLECTION_AGENT ? (
+              <>
+                <Link
+                  href="/agent"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname === '/agent' || pathname === '/'
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Home className="w-4 h-4" />
+                  <span>Home</span>
+                </Link>
+
+                <Link
+                  href="/clients"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname.startsWith('/clients')
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Clients</span>
+                </Link>
+
+                <Link
+                  href="/notifications"
+                  className={`relative flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname.startsWith('/notifications')
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="relative">
+                    <Bell className="w-4 h-4" />
+                    {unreadNotifCount > 0 && (
+                      <span className="absolute -top-1 -right-1.5 w-3 h-3 bg-rose-500 text-white rounded-full text-[8px] font-black flex items-center justify-center">
+                        {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                      </span>
+                    )}
+                  </div>
+                  <span>Alerts</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition cursor-pointer px-2 py-1 rounded-xl ${
+                    mobileMenuOpen
+                      ? 'text-indigo-500 dark:text-indigo-300 font-bold bg-indigo-500/20 ring-1 ring-indigo-500/40'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Menu className="w-4 h-4" />
+                  <span>Menu</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname === '/'
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Dashboard</span>
+                </Link>
+
+                <Link
+                  href="/clients"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname.startsWith('/clients')
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Clients</span>
+                </Link>
+
+                <Link
+                  href="/reports"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname.startsWith('/reports')
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <BarChart3 className="w-4 h-4" />
+                  <span>Reports</span>
+                </Link>
+
+                <Link
+                  href="/services"
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition px-2 py-1 rounded-xl ${
+                    pathname.startsWith('/services')
+                      ? 'text-cyan-500 dark:text-cyan-300 font-bold bg-cyan-500/15'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>Services</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                  className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition cursor-pointer px-2 py-1 rounded-xl ${
+                    mobileMenuOpen || pathname.startsWith('/users') || pathname.startsWith('/settings')
+                      ? 'text-indigo-500 dark:text-indigo-300 font-bold bg-indigo-500/20 ring-1 ring-indigo-500/40'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Menu className="w-4 h-4" />
+                  <span>Menu</span>
+                </button>
+              </>
+            )}
+          </nav>
+        </div>
+      </div>
+    </TooltipProvider>
+  );
+}

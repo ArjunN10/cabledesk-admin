@@ -1,0 +1,356 @@
+import crypto from 'crypto';
+import { userRepository, type UserRepository } from '../users/user.repository.js';
+import { authRepository, type AuthRepository } from './auth.repository.js';
+import { verifyPassword, hashPassword, validatePasswordStrength } from '../../core/security/password.js';
+import { signAccessToken, REFRESH_TOKEN_TTL_MS } from '../../core/security/jwt.js';
+import { hashToken, encrypt, decrypt } from '../../core/security/crypto.js';
+import {
+  generateTotpSecret,
+  generateTotpUri,
+  generateTotpQrCode,
+  verifyTotpToken,
+  generateRecoveryCodes,
+} from '../../core/security/totp.js';
+import { createAuditLog } from '../audit/audit.service.js';
+import { AppError } from '../../core/errors/app-error.js';
+import { UserStatus, type UserRole } from '@cabledesk/shared';
+import type { LoginInput, ChangePasswordInput } from './auth.schema.js';
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+
+export interface AuthSuccessResult {
+  accessToken: string;
+  refreshToken: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+    status: UserStatus;
+    twoFactorEnabled: boolean;
+  };
+}
+
+export interface AuthRequires2FAResult {
+  requires2FA: true;
+  tempToken: string;
+}
+
+export class AuthService {
+  constructor(
+    private userRepo: UserRepository = userRepository,
+    private authRepo: AuthRepository = authRepository
+  ) {}
+
+  async login(
+    input: LoginInput,
+    meta: { ip?: string; userAgent?: string }
+  ): Promise<AuthSuccessResult | AuthRequires2FAResult> {
+    const user = await this.userRepo.findByEmail(input.email);
+    if (!user || user.deletedAt) {
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    if (user.status === UserStatus.DISABLED) {
+      throw new AppError(403, 'ACCOUNT_DISABLED', 'Your account has been disabled');
+    }
+
+    // Check account lockout
+    if (user.lockUntil && user.lockUntil > new Date()) {
+      const waitMinutes = Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000);
+      throw new AppError(
+        423,
+        'ACCOUNT_LOCKED',
+        `Account is temporarily locked due to failed attempts. Try again in ${waitMinutes} minutes.`
+      );
+    }
+
+    const isValidPassword = await verifyPassword(user.passwordHash, input.password);
+    if (!isValidPassword) {
+      const updated = await this.userRepo.incrementFailedLogin(user._id.toString());
+      if (updated && updated.failedLoginCount >= MAX_FAILED_ATTEMPTS) {
+        await this.userRepo.lockAccount(user._id.toString(), new Date(Date.now() + LOCKOUT_DURATION_MS));
+        await createAuditLog({
+          actorId: user._id,
+          action: 'auth:account_locked',
+          entity: 'User',
+          entityId: user._id.toString(),
+          ip: meta.ip,
+          userAgent: meta.userAgent,
+        });
+      }
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    // Check 2FA
+    if (user.twoFactor?.enabled) {
+      if (!input.totpCode) {
+        // Return prompt for 2FA
+        return {
+          requires2FA: true,
+          tempToken: signAccessToken({
+            userId: user._id.toString(),
+            role: user.role,
+            tokenVersion: user.tokenVersion,
+          }),
+        };
+      }
+
+      // Verify TOTP code or recovery code
+      let is2faValid = false;
+      if (user.twoFactor.secretEnc) {
+        const decryptedSecret = decrypt(user.twoFactor.secretEnc);
+        is2faValid = verifyTotpToken(input.totpCode, decryptedSecret);
+      }
+
+      // Check recovery codes if TOTP failed
+      if (!is2faValid && user.twoFactor.recoveryHashes?.length) {
+        const hashedAttempt = hashToken(input.totpCode.toUpperCase());
+        const codeIndex = user.twoFactor.recoveryHashes.indexOf(hashedAttempt);
+        if (codeIndex !== -1) {
+          is2faValid = true;
+          // Consume recovery code
+          user.twoFactor.recoveryHashes.splice(codeIndex, 1);
+          await user.save();
+        }
+      }
+
+      if (!is2faValid) {
+        throw new AppError(401, 'INVALID_2FA', 'Invalid two-factor authentication code');
+      }
+    }
+
+    // Reset login attempts
+    await this.userRepo.resetLoginAttempts(user._id.toString());
+
+    // Generate tokens & session
+    const rawRefreshToken = crypto.randomBytes(40).toString('hex');
+    const tokenHash = hashToken(rawRefreshToken);
+    const family = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+
+    await this.authRepo.createSession({
+      userId: user._id,
+      tokenHash,
+      family,
+      userAgent: meta.userAgent,
+      ip: meta.ip,
+      expiresAt,
+    });
+
+    const accessToken = signAccessToken({
+      userId: user._id.toString(),
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    });
+
+    await createAuditLog({
+      actorId: user._id,
+      action: 'auth:login',
+      entity: 'User',
+      entityId: user._id.toString(),
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    return {
+      accessToken,
+      refreshToken: rawRefreshToken,
+      user: {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        twoFactorEnabled: user.twoFactor.enabled,
+      },
+    };
+  }
+
+  async refreshToken(
+    rawRefreshToken: string,
+    meta: { ip?: string; userAgent?: string }
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const tokenHash = hashToken(rawRefreshToken);
+    const session = await this.authRepo.findSessionByHash(tokenHash);
+
+    // Reuse detection: If session was already rotated and replaced, or not found but was a replaced token
+    if (session?.replacedBy) {
+      await this.authRepo.revokeFamily(session.family);
+      await createAuditLog({
+        actorId: session.userId,
+        action: 'auth:token_reuse_detected',
+        entity: 'Session',
+        entityId: session._id.toString(),
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+      throw new AppError(401, 'TOKEN_REUSE_DETECTED', 'Session compromised. All sessions revoked.');
+    }
+
+    if (!session) {
+      const replacedSession = await this.authRepo.findReplacedSession(tokenHash);
+      if (replacedSession) {
+        // TOKEN REUSE DETECTED! Revoke entire family!
+        await this.authRepo.revokeFamily(replacedSession.family);
+        await createAuditLog({
+          actorId: replacedSession.userId,
+          action: 'auth:token_reuse_detected',
+          entity: 'Session',
+          entityId: replacedSession._id.toString(),
+          ip: meta.ip,
+          userAgent: meta.userAgent,
+        });
+        throw new AppError(401, 'TOKEN_REUSE_DETECTED', 'Session compromised. All sessions revoked.');
+      }
+      throw new AppError(401, 'INVALID_SESSION', 'Invalid refresh token');
+    }
+
+    if (session.revokedAt || session.expiresAt <= new Date()) {
+      throw new AppError(401, 'SESSION_EXPIRED', 'Session expired or revoked');
+    }
+
+    const user = await this.userRepo.findById(session.userId.toString());
+    if (!user || user.status === UserStatus.DISABLED || user.deletedAt) {
+      throw new AppError(401, 'USER_INACTIVE', 'User account is not active');
+    }
+
+    // Rotate refresh token
+    const newRawRefreshToken = crypto.randomBytes(40).toString('hex');
+    const newTokenHash = hashToken(newRawRefreshToken);
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+
+    // Mark current session as replaced and revoked
+    await this.authRepo.revokeSession(tokenHash, newTokenHash);
+
+    // Create new session in same family
+    await this.authRepo.createSession({
+      userId: user._id,
+      tokenHash: newTokenHash,
+      family: session.family,
+      userAgent: meta.userAgent,
+      ip: meta.ip,
+      expiresAt,
+    });
+
+    const accessToken = signAccessToken({
+      userId: user._id.toString(),
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    });
+
+    return {
+      accessToken,
+      refreshToken: newRawRefreshToken,
+    };
+  }
+
+  async logout(rawRefreshToken?: string, userId?: string): Promise<void> {
+    if (rawRefreshToken) {
+      const tokenHash = hashToken(rawRefreshToken);
+      await this.authRepo.revokeSession(tokenHash);
+    } else if (userId) {
+      await this.authRepo.revokeAllUserSessions(userId);
+    }
+  }
+
+  async changePassword(userId: string, input: ChangePasswordInput): Promise<void> {
+    const user = await this.userRepo.findById(userId);
+    if (!user) {
+      throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    const isValid = await verifyPassword(user.passwordHash, input.currentPassword);
+    if (!isValid) {
+      throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
+    }
+
+    const strength = validatePasswordStrength(input.newPassword);
+    if (!strength.valid) {
+      throw new AppError(400, 'WEAK_PASSWORD', strength.reason || 'Weak password');
+    }
+
+    const newHash = await hashPassword(input.newPassword);
+    user.passwordHash = newHash;
+    user.tokenVersion += 1; // Instant session revocation across devices
+    await user.save();
+
+    await this.authRepo.revokeAllUserSessions(userId);
+    await createAuditLog({
+      actorId: user._id,
+      action: 'auth:change_password',
+      entity: 'User',
+      entityId: user._id.toString(),
+    });
+  }
+
+  async setup2FA(userId: string): Promise<{ secret: string; qrCode: string; recoveryCodes: string[] }> {
+    const user = await this.userRepo.findById(userId);
+    if (!user) {
+      throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    const secret = generateTotpSecret();
+    const uri = generateTotpUri(secret, user.email);
+    const qrCode = await generateTotpQrCode(uri);
+    const { rawCodes, hashedCodes } = generateRecoveryCodes(8);
+
+    // Temporarily save secret encrypted
+    user.twoFactor.secretEnc = encrypt(secret);
+    user.twoFactor.recoveryHashes = hashedCodes;
+    await user.save();
+
+    return { secret, qrCode, recoveryCodes: rawCodes };
+  }
+
+  async confirm2FA(userId: string, code: string): Promise<void> {
+    const user = await this.userRepo.findById(userId);
+    if (!user || !user.twoFactor.secretEnc) {
+      throw new AppError(400, 'SETUP_NOT_INITIATED', '2FA setup was not initiated');
+    }
+
+    const secret = decrypt(user.twoFactor.secretEnc);
+    const isValid = verifyTotpToken(code, secret);
+    if (!isValid) {
+      throw new AppError(400, 'INVALID_CODE', 'Invalid verification code');
+    }
+
+    user.twoFactor.enabled = true;
+    await user.save();
+
+    await createAuditLog({
+      actorId: user._id,
+      action: 'auth:2fa_enabled',
+      entity: 'User',
+      entityId: user._id.toString(),
+    });
+  }
+
+  async disable2FA(userId: string, code: string): Promise<void> {
+    const user = await this.userRepo.findById(userId);
+    if (!user || !user.twoFactor.enabled || !user.twoFactor.secretEnc) {
+      throw new AppError(400, '2FA_NOT_ENABLED', '2FA is not enabled');
+    }
+
+    const secret = decrypt(user.twoFactor.secretEnc);
+    const isValid = verifyTotpToken(code, secret);
+    if (!isValid) {
+      throw new AppError(400, 'INVALID_CODE', 'Invalid verification code');
+    }
+
+    user.twoFactor.enabled = false;
+    user.twoFactor.secretEnc = undefined;
+    user.twoFactor.recoveryHashes = [];
+    await user.save();
+
+    await createAuditLog({
+      actorId: user._id,
+      action: 'auth:2fa_disabled',
+      entity: 'User',
+      entityId: user._id.toString(),
+    });
+  }
+}
+
+export const authService = new AuthService();

@@ -1,0 +1,352 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import request from 'supertest';
+import { randomUUID } from 'crypto';
+import { app } from '../../app.js';
+import { setupTestDb, teardownTestDb, clearTestDb } from '../../test/setup.js';
+import { UserModel } from '../users/user.model.js';
+import { ServiceModel } from '../services/service.model.js';
+import { ProviderModel } from '../providers/provider.model.js';
+import { PlanModel } from '../plans/plan.model.js';
+import { hashPassword } from '../../core/security/password.js';
+import {
+  UserRole,
+  UserStatus,
+  ClientStatus,
+  SuspensionType,
+  ServiceType,
+  PaymentMethod,
+} from '@cabledesk/shared';
+
+describe('Client Management & 360 View Integration Tests', () => {
+  let adminToken: string;
+  let agentToken: string;
+  let agentId: string;
+  let providerId: string;
+  let planId: string;
+
+  beforeAll(async () => {
+    await setupTestDb();
+  });
+
+  afterAll(async () => {
+    await teardownTestDb();
+  });
+
+  beforeEach(async () => {
+    await clearTestDb();
+
+    // 1. Create Super Admin
+    const adminHash = await hashPassword('SuperAdminPass123!');
+    await UserModel.create({
+      name: 'Super Admin',
+      email: 'admin@cabledesk.com',
+      phone: '+919999999999',
+      passwordHash: adminHash,
+      role: UserRole.SUPER_ADMIN,
+      status: UserStatus.ACTIVE,
+    });
+
+    const adminLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin@cabledesk.com', password: 'SuperAdminPass123!' });
+    adminToken = (adminLoginRes.body as { data: { accessToken: string } }).data.accessToken;
+
+    // 2. Create Collection Agent
+    const agentHash = await hashPassword('AgentPass123!');
+    const agent = await UserModel.create({
+      name: 'Field Agent',
+      email: 'agent@cabledesk.com',
+      phone: '+918888888888',
+      passwordHash: agentHash,
+      role: UserRole.COLLECTION_AGENT,
+      status: UserStatus.ACTIVE,
+    });
+    agentId = agent._id.toString();
+
+    const agentLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'agent@cabledesk.com', password: 'AgentPass123!' });
+    agentToken = (agentLoginRes.body as { data: { accessToken: string } }).data.accessToken;
+
+    // 4. Setup Services, Providers, Plans
+    await ServiceModel.create({
+      name: 'Internet Connection',
+      type: ServiceType.INTERNET,
+      isActive: true,
+    });
+    const provider = await ProviderModel.create({
+      serviceType: ServiceType.INTERNET,
+      name: 'SpeedNet Fiber',
+      isActive: true,
+    });
+    providerId = provider._id.toString();
+
+    const plan = await PlanModel.create({
+      serviceType: ServiceType.INTERNET,
+      providerId: provider._id,
+      name: 'Fiber 100 Mbps',
+      amountMinor: 60000, // ₹600.00
+      isActive: true,
+    });
+    planId = plan._id.toString();
+  });
+
+  it('should onboard a new client with sequential code, initial dues, payment and wallet top-up', async () => {
+    const res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Rajesh Kumar',
+        address: 'Flat 402, Sunshine Heights, Block 12',
+        phone: '9876543210',
+        whatsapp: '9876543210',
+        email: 'rajesh@example.com',
+        assignedAgentId: agentId,
+        subscriptions: [
+          {
+            serviceType: ServiceType.INTERNET,
+            providerId,
+            planId,
+            boxNumber: 'ONT-SN-88219',
+          },
+        ],
+        notes: 'VIP customer, preferred collection time evening',
+        initialPaymentMinor: 60000, // Pays current month bill ₹600.00
+        initialPaymentMethod: PaymentMethod.UPI,
+        initialPaymentNote: 'Onboarding UPI payment',
+        initialWalletTopupMinor: 10000, // ₹100.00 wallet advance
+      });
+
+    expect(res.status).toBe(201);
+    const client = (res.body as { data: { clientCode: string; monthlyAmountMinor: number; walletBalanceMinor: number; outstandingBalanceMinor: number; status: string } }).data;
+    expect(client.clientCode).toBe('CL-000001');
+    expect(client.monthlyAmountMinor).toBe(60000);
+    expect(client.walletBalanceMinor).toBe(10000);
+    expect(client.outstandingBalanceMinor).toBe(0); // ₹600 billed, ₹600 paid
+    expect(client.status).toBe(ClientStatus.ACTIVE);
+  });
+
+  it('should return 360-degree client view with 12-month calendar grid and activity history', async () => {
+    // 1. Create client
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Anjali Sharma',
+        address: 'B-14 Green Park',
+        phone: '9811223344',
+        assignedAgentId: agentId,
+        subscriptions: [
+          {
+            serviceType: ServiceType.INTERNET,
+            providerId,
+            planId,
+          },
+        ],
+      });
+    expect(createRes.status).toBe(201);
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    // 2. Fetch 360 view
+    const viewRes = await request(app)
+      .get(`/api/v1/clients/${clientId}/360`)
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(viewRes.status).toBe(200);
+    const body = viewRes.body as {
+      data: {
+        client: { _id: string; name: string };
+        calendarGrid: {
+          year: number;
+          months: Array<{ month: number; monthName: string; status: string; billedMinor: number }>;
+          yearSummary: { totalBilledMinor: number };
+        };
+        recentPayments: unknown[];
+        recentLedgerEntries: unknown[];
+      };
+    };
+
+    expect(body.data.client.name).toBe('Anjali Sharma');
+    expect(body.data.calendarGrid.months).toHaveLength(12);
+    expect(body.data.calendarGrid.months[0]!.monthName).toBe('January');
+    expect(body.data.calendarGrid.yearSummary.totalBilledMinor).toBeGreaterThanOrEqual(60000);
+  });
+
+  it('should handle temporary and permanent client suspension with strict confirmation', async () => {
+    // 1. Create client
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Vikram Singh',
+        address: 'Plot 77, Silver Oaks',
+        phone: '9822334455',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    // 2. Temporary suspension
+    const suspRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.TEMPORARY,
+        reason: 'Customer traveling for 1 month',
+      });
+    expect(suspRes.status).toBe(200);
+    expect((suspRes.body as { data: { status: string } }).data.status).toBe(ClientStatus.SUSPENDED_TEMPORARY);
+
+    // 3. Reinstate
+    const reinRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/reinstate`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({});
+    expect(reinRes.status).toBe(200);
+    expect((reinRes.body as { data: { status: string } }).data.status).toBe(ClientStatus.ACTIVE);
+
+    // 4. Permanent suspension with mismatched confirmation name -> 400
+    const failPermRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.PERMANENT,
+        reason: 'Relocated to another city',
+        confirmationName: 'Wrong Name',
+      });
+    expect(failPermRes.status).toBe(400);
+
+    // 5. Permanent suspension with matching confirmation name -> 200
+    const succPermRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.PERMANENT,
+        reason: 'Relocated to another city',
+        confirmationName: 'Vikram Singh',
+      });
+    expect(succPermRes.status).toBe(200);
+    expect((succPermRes.body as { data: { status: string } }).data.status).toBe(ClientStatus.SUSPENDED_PERMANENT);
+  });
+
+  it('should add remarks to client thread and update client details', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Suresh Patel',
+        address: 'Shop 12, Market Complex',
+        phone: '9833445566',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    // Add remark
+    const remarkRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/remarks`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ text: 'Customer called asking for optical power check' });
+    expect(remarkRes.status).toBe(200);
+    const remarks = (remarkRes.body as { data: Array<{ text: string }> }).data;
+    expect(remarks).toHaveLength(1);
+    expect(remarks[0]!.text).toContain('optical power check');
+
+    // Update details
+    const updateRes = await request(app)
+      .patch(`/api/v1/clients/${clientId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ address: 'Shop 14, Market Complex (Relocated next door)' });
+    expect(updateRes.status).toBe(200);
+    expect((updateRes.body as { data: { address: string } }).data.address).toContain('Shop 14');
+  });
+
+  it('should enforce soft delete protection: block deletion if outstanding dues exist', async () => {
+    // Client created without payment has ₹600 outstanding
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Sunil Verma',
+        address: 'House 88, Green Valley',
+        phone: '9844556677',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    // Attempt delete -> must fail with 400 HAS_OUTSTANDING_BALANCE
+    const delRes = await request(app)
+      .delete(`/api/v1/clients/${clientId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(400);
+    expect((delRes.body as { error: { code: string } }).error.code).toBe('HAS_OUTSTANDING_BALANCE');
+
+    // Pay off the due
+    const now = new Date();
+    const payRes = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        clientId,
+        amountMinor: 60000,
+        method: PaymentMethod.CASH,
+        targetMonth: { year: now.getFullYear(), month: now.getMonth() + 1 },
+        idempotencyKey: randomUUID(),
+      });
+    expect(payRes.status).toBe(201);
+
+    // Attempt delete again -> should succeed
+    const delSuccRes = await request(app)
+      .delete(`/api/v1/clients/${clientId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delSuccRes.status).toBe(200);
+    expect((delSuccRes.body as { data: { deleted: boolean } }).data.deleted).toBe(true);
+
+    // Client should now return 404
+    const getRes = await request(app)
+      .get(`/api/v1/clients/${clientId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(getRes.status).toBe(404);
+  });
+
+  it('should enforce collection agent scoping: agent only sees assigned clients', async () => {
+    // Client 1: assigned to agent
+    const client1Res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Agent Client 1',
+        address: 'Central Street',
+        phone: '9855667788',
+        assignedAgentId: agentId,
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const client1Id = (client1Res.body as { data: { _id: string } }).data._id;
+
+    // Client 2: unassigned
+    const client2Res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Unassigned Client 2',
+        address: 'North Street',
+        phone: '9866778899',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const client2Id = (client2Res.body as { data: { _id: string } }).data._id;
+
+    // Agent lists clients: should only see Client 1
+    const listRes = await request(app)
+      .get('/api/v1/clients')
+      .set('Authorization', `Bearer ${agentToken}`);
+    expect(listRes.status).toBe(200);
+    const clients = (listRes.body as { data: Array<{ _id: string }> }).data;
+    const clientIds = clients.map((c) => c._id);
+    expect(clientIds).toContain(client1Id);
+    expect(clientIds).not.toContain(client2Id);
+
+    // Agent tries to get Client 2 directly: should get 403 Forbidden
+    const get2Res = await request(app)
+      .get(`/api/v1/clients/${client2Id}`)
+      .set('Authorization', `Bearer ${agentToken}`);
+    expect(get2Res.status).toBe(403);
+  });
+});

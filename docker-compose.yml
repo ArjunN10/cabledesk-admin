@@ -1,0 +1,98 @@
+version: '3.8'
+
+services:
+  # ─── MongoDB primary (single-node replica set) ─────────────────────────────
+  mongo:
+    image: mongo:7.0
+    container_name: cabledesk-mongo
+    hostname: mongo
+    command: ['--replSet', 'rs0', '--bind_ip_all', '--keyFile', '/etc/mongo/keyfile']
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+      - ./docker/mongo/keyfile:/etc/mongo/keyfile:ro
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASS:-changeme}
+      MONGO_INITDB_DATABASE: cabledesk
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - cabledesk-net
+    restart: unless-stopped
+
+  # ─── Replica set initializer ─────────────────────────────────────────────
+  mongo-init:
+    image: mongo:7.0
+    container_name: cabledesk-mongo-init
+    depends_on:
+      mongo:
+        condition: service_healthy
+    command: >
+      mongosh --host mongo -u ${MONGO_ROOT_USER:-root} -p ${MONGO_ROOT_PASS:-changeme} --authenticationDatabase admin --eval "
+        try {
+          rs.status();
+          print('Replica set already initialized');
+        } catch (e) {
+          rs.initiate({
+            _id: 'rs0',
+            members: [{ _id: 0, host: 'mongo:27017' }]
+          });
+          print('Replica set initialized');
+        }
+      "
+    networks:
+      - cabledesk-net
+    restart: 'no'
+
+  # ─── API (Express) ────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: cabledesk-api
+    ports:
+      - '4000:4000'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      MONGODB_URI: mongodb://root:${MONGO_ROOT_PASS:-changeme}@mongo:27017/cabledesk?replicaSet=rs0&authSource=admin
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    networks:
+      - cabledesk-net
+    restart: unless-stopped
+
+  # ─── Web (Next.js) ────────────────────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: cabledesk-web
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    depends_on:
+      - api
+    networks:
+      - cabledesk-net
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  mongo_config:
+
+networks:
+  cabledesk-net:
+    driver: bridge

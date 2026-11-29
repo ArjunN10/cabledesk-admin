@@ -1,0 +1,952 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/auth-context';
+import { apiClient } from '@/lib/api-client';
+import { AppShell } from '@/components/AppShell';
+import { Money, formatMinor } from '@/components/Money';
+import { Pagination } from '@/components/Pagination';
+import { Tooltip } from '@/components/Tooltip';
+import {
+  ClientStatus,
+  ServiceType,
+  UserRole,
+  generateWhatsAppReminderUrl,
+  type ReminderTemplatesConfig,
+} from '@cabledesk/shared';
+import { toast } from 'sonner';
+import {
+  CollectionModal,
+  type CollectionClient,
+} from '@/features/collections/CollectionModal';
+import {
+  Users,
+  Search,
+  CheckCircle2,
+  RefreshCw,
+  Plus,
+  AlertTriangle,
+  Wallet,
+  Eye,
+  Pencil,
+  Trash2,
+  Loader2,
+  ShieldAlert,
+  CreditCard,
+  Check,
+  Unlock,
+  Clock,
+  Globe,
+  UserCheck,
+} from 'lucide-react';
+
+function WhatsAppIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+    </svg>
+  );
+}
+
+export default function ClientsPage() {
+  const router = useRouter();
+  const { user, isLoading: isAuthLoading } = useAuth();
+
+  const [clients, setClients] = useState<CollectionClient[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'DUE' | 'PAID' | 'WALLET'>('ALL');
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState<'ALL' | ServiceType>('ALL');
+  const [collectionTypeFilter, setCollectionTypeFilter] = useState<'ALL' | 'AGENT' | 'ONLINE'>('ALL');
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Modal collection state
+  const [selectedClient, setSelectedClient] = useState<CollectionClient | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Delete Client Modal State
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deletingClient, setDeletingClient] = useState<CollectionClient | null>(null);
+  const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
+
+  // System Settings state for custom dynamic WhatsApp templates & branding
+  const [settings, setSettings] = useState<{
+    reminderTemplates?: ReminderTemplatesConfig;
+    businessName?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isAuthLoading && !user) {
+      router.replace('/auth/login');
+    }
+  }, [user, isAuthLoading, router]);
+
+  // Read URL query parameter on mount (?q=, ?search=, ?new=true, ?action=new)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get('q') || params.get('search');
+      if (q) {
+        setSearchQuery(q);
+      }
+      if (params.get('new') === 'true' || params.get('action') === 'new') {
+        router.replace('/clients/new');
+      }
+    }
+  }, [router]);
+
+  const fetchClients = async () => {
+    setIsLoading(true);
+    try {
+      const [clientRes, settingsRes] = await Promise.allSettled([
+        apiClient<CollectionClient[]>('/api/v1/clients?limit=100'),
+        apiClient<{ reminderTemplates?: ReminderTemplatesConfig; businessName?: string }>('/api/v1/settings'),
+      ]);
+      if (clientRes.status === 'fulfilled' && clientRes.value?.data) {
+        setClients(clientRes.value.data);
+      }
+      if (settingsRes.status === 'fulfilled' && settingsRes.value?.data) {
+        setSettings(settingsRes.value.data);
+      }
+    } catch {
+      toast.error('Failed to load client records');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      void fetchClients();
+    }
+  }, [user]);
+
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+
+  // KPI calculations
+  const stats = useMemo(() => {
+    const totalCount = clients.length;
+    const activeCount = clients.filter((c) => c.status === ClientStatus.ACTIVE || !c.status).length;
+    const totalOverdueMinor = clients.reduce((acc, c) => acc + (c.outstandingBalanceMinor || 0), 0);
+    const totalWalletMinor = clients.reduce((acc, c) => acc + (c.walletBalanceMinor || 0), 0);
+
+    return {
+      totalCount,
+      activeCount,
+      totalOverdueMinor,
+      totalWalletMinor,
+    };
+  }, [clients]);
+
+  // Filter clients
+  const filteredClients = useMemo(() => {
+    return clients.filter((client) => {
+      // Search query filter
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const matchesName = client.name.toLowerCase().includes(q);
+        const matchesCode = client.clientCode.toLowerCase().includes(q);
+        const matchesPhone = client.phone.includes(q);
+        const matchesAddress = client.address.toLowerCase().includes(q);
+        const matchesMac = client.macId?.toLowerCase().includes(q);
+        if (!matchesName && !matchesCode && !matchesPhone && !matchesAddress && !matchesMac) {
+          return false;
+        }
+      }
+
+      // Status tab filter
+      if (statusFilter === 'DUE' && (client.outstandingBalanceMinor ?? 0) <= 0) {
+        return false;
+      }
+      if (statusFilter === 'PAID' && (client.outstandingBalanceMinor ?? 0) > 0) {
+        return false;
+      }
+      if (statusFilter === 'WALLET' && (client.walletBalanceMinor ?? 0) <= 0) {
+        return false;
+      }
+
+      // Service Category filter
+      if (serviceCategoryFilter !== 'ALL') {
+        const hasCable =
+          client.subscriptions?.some((s) => s.serviceType === ServiceType.CABLE_TV) ||
+          Boolean(client.macId);
+        const hasInternet = client.subscriptions?.some((s) => s.serviceType === ServiceType.INTERNET);
+        const isBoth =
+          (hasCable && hasInternet) ||
+          client.subscriptions?.some((s) => s.serviceType === ServiceType.BOTH_BUNDLE);
+
+        if (serviceCategoryFilter === ServiceType.BOTH_BUNDLE) {
+          if (!isBoth) return false;
+        } else if (serviceCategoryFilter === ServiceType.CABLE_TV) {
+          if (!hasCable) return false;
+        } else if (serviceCategoryFilter === ServiceType.INTERNET) {
+          if (!hasInternet) return false;
+        }
+      }
+
+      // Collection Type Filter (Super Admin / Admin)
+      if (collectionTypeFilter !== 'ALL') {
+        const cType = client.collectionType || 'AGENT';
+        if (cType !== collectionTypeFilter) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [clients, searchQuery, statusFilter, serviceCategoryFilter, collectionTypeFilter]);
+
+  // Paginated clients slice
+  const paginatedClients = useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize;
+    return filteredClients.slice(startIndex, startIndex + pageSize);
+  }, [filteredClients, currentPage, pageSize]);
+
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
+    setCurrentPage(1);
+  };
+
+  const handleStatusFilterChange = (val: 'ALL' | 'DUE' | 'PAID' | 'WALLET') => {
+    setStatusFilter(val);
+    setCurrentPage(1);
+  };
+
+  const handleServiceCategoryFilterChange = (val: 'ALL' | ServiceType) => {
+    setServiceCategoryFilter(val);
+    setCurrentPage(1);
+  };
+
+  const handleOpenDelete = (client: CollectionClient) => {
+    if ((client.outstandingBalanceMinor || 0) > 0) {
+      toast.error(
+        `Cannot archive client with outstanding dues of ${formatMinor(
+          client.outstandingBalanceMinor
+        )}. Clear or waive dues first.`
+      );
+      return;
+    }
+    setDeletingClient(client);
+    setIsDeleteModalOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingClient) return;
+
+    setIsSubmittingDelete(true);
+    try {
+      const res = await apiClient(`/api/v1/clients/${deletingClient._id}`, {
+        method: 'DELETE',
+      });
+      if (res.success) {
+        toast.success(`Client ${deletingClient.name} archived successfully`);
+        setIsDeleteModalOpen(false);
+        setDeletingClient(null);
+        void fetchClients();
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to archive client';
+      toast.error(msg);
+    } finally {
+      setIsSubmittingDelete(false);
+    }
+  };
+
+  if (isAuthLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--canvas-bg)]">
+        <div className="w-10 h-10 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <AppShell>
+      <div className="max-w-[1550px] mx-auto space-y-6">
+        {/* Header Section */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+                Client Management
+              </h1>
+              <span className="shrink-0 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
+                {stats.totalCount} Clients
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#94A3B8] mt-1 font-medium leading-relaxed">
+              Client Directory, Asianet Digital Cable, Broadband multi-ISP lines, and verified ledger balances
+            </p>
+          </div>
+
+          {/* Action Header Pills */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <Tooltip content="Refresh client directory and balances">
+              <button
+                onClick={() => void fetchClients()}
+                disabled={isLoading}
+                className="p-2 sm:p-2.5 rounded-full glass-pill text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer"
+                title="Refresh clients"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-cyan-400' : ''}`} />
+              </button>
+            </Tooltip>
+
+            {user?.role !== UserRole.COLLECTION_AGENT && (
+              <Tooltip content="Register new client account">
+                <Link
+                  href="/clients/new"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-cyan-500/25 transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Client</span>
+                </Link>
+              </Tooltip>
+            )}
+          </div>
+        </div>
+
+        {/* ─── Metric Overview Cards ─── */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          {/* Total Clients */}
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-1.5 sm:mb-2">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Total Clients</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+            </div>
+            <div>
+              <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC]">{stats.totalCount}</div>
+              <p className="text-[10px] sm:text-[11px] text-cyan-600 dark:text-cyan-400 font-semibold mt-0.5 truncate">
+                Registered Accounts
+              </p>
+            </div>
+          </div>
+
+          {/* Active Lines */}
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-1.5 sm:mb-2">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Active Lines</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-emerald-500 shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+            </div>
+            <div>
+              <div className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                {stats.activeCount}
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">Authorized lines</p>
+            </div>
+          </div>
+
+          {/* Pending Overdue */}
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-1.5 sm:mb-2">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Pending Overdue</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-rose-500 shrink-0">
+                <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+            </div>
+            <div>
+              <div className="text-lg sm:text-2xl font-black text-rose-600 dark:text-rose-400 truncate">
+                <Money amountMinor={stats.totalOverdueMinor} />
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">Awaiting collection</p>
+            </div>
+          </div>
+
+          {/* Advance Stored */}
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-1.5 sm:mb-2">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Advance Stored</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-indigo-500 shrink-0">
+                <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </div>
+            </div>
+            <div>
+              <div className="text-lg sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 truncate">
+                <Money amountMinor={stats.totalWalletMinor} />
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">Wallet credit</p>
+            </div>
+          </div>
+        </div>
+
+        {/* ─── Search & Service Filter Glass Bar ─── */}
+        <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
+            {/* Search Input */}
+            <div className="flex-1 relative">
+              <Search className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Search by client name, code (CBL-...), mobile, MAC ID, address..."
+                className="w-full pl-10 sm:pl-11 pr-4 py-2 sm:py-2.5 rounded-full bg-white/80 dark:bg-slate-950/80 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm text-slate-900 dark:text-[#F8FAFC] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition"
+              />
+            </div>
+
+            {/* Service Category Filter Dropdown */}
+            <div className="sm:w-64">
+              <select
+                value={serviceCategoryFilter}
+                onChange={(e) => handleServiceCategoryFilterChange(e.target.value as 'ALL' | ServiceType)}
+                className="w-full px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white/80 dark:bg-slate-950/80 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer"
+              >
+                <option value="ALL">All Services</option>
+                <option value={ServiceType.CABLE_TV}>Cable TV (Asianet & MSOs)</option>
+                <option value={ServiceType.INTERNET}>Broadband Internet</option>
+                <option value={ServiceType.BOTH_BUNDLE}>Both (Cable + Internet)</option>
+              </select>
+            </div>
+
+            {/* Collection Type Filter (Super Admin & Admin) */}
+            {user?.role !== UserRole.COLLECTION_AGENT && (
+              <div className="sm:w-56">
+                <select
+                  value={collectionTypeFilter}
+                  onChange={(e) => {
+                    setCollectionTypeFilter(e.target.value as 'ALL' | 'AGENT' | 'ONLINE');
+                    setCurrentPage(1);
+                  }}
+                  className="w-full px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white/80 dark:bg-slate-950/80 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer"
+                >
+                  <option value="ALL">All Collection Modes</option>
+                  <option value="AGENT">Agent Collection (Field)</option>
+                  <option value="ONLINE">Online Collection (Direct)</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* Status Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2.5 sm:pt-3 border-t border-slate-200/80 dark:border-white/10">
+            <button
+              onClick={() => handleStatusFilterChange('ALL')}
+              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'ALL'
+                  ? 'glass-pill-active'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
+              }`}
+            >
+              All Clients ({clients.length})
+            </button>
+            <button
+              onClick={() => handleStatusFilterChange('DUE')}
+              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'DUE'
+                  ? 'bg-rose-500 text-white font-bold shadow-lg shadow-rose-500/30'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
+              }`}
+            >
+              Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
+            </button>
+            <button
+              onClick={() => handleStatusFilterChange('PAID')}
+              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'PAID'
+                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/30'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
+              }`}
+            >
+              Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
+            </button>
+            <button
+              onClick={() => handleStatusFilterChange('WALLET')}
+              className={`px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'WALLET'
+                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-lg shadow-cyan-500/30'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
+              }`}
+            >
+              With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
+            </button>
+          </div>
+        </div>
+
+        {/* ─── Directory Table Glass Panel ─── */}
+        <div className="rounded-3xl glass-panel p-4 sm:p-5 overflow-hidden">
+          {isLoading ? (
+            <div className="p-12 flex flex-col items-center justify-center gap-3">
+              <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+              <p className="text-xs text-slate-500 dark:text-slate-400">Loading client registry...</p>
+            </div>
+          ) : filteredClients.length === 0 ? (
+            <div className="p-12 text-center space-y-2">
+              <Users className="w-10 h-10 text-slate-500 mx-auto opacity-40" />
+              <p className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">No clients match your query</p>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">Try adjusting filters or onboarding a new client.</p>
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto w-full custom-scrollbar">
+                <table className="w-full text-xs min-w-[780px]">
+                  <thead className="border-b border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-[#94A3B8] uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-1.5 w-8 text-center font-bold whitespace-nowrap">#</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Client</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Service & Provider</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">MAC ID</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Phone</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Monthly Tariff</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Balance Status</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Account Status</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Collection Mode</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/60 dark:divide-white/5 font-medium">
+                    {paginatedClients.map((client, idx) => {
+                      const serialNo = (currentPage - 1) * pageSize + idx + 1;
+                      const hasDue = (client.outstandingBalanceMinor ?? 0) > 0;
+                      const hasWallet = (client.walletBalanceMinor ?? 0) > 0;
+                      const sub = client.subscriptions?.[0];
+                      const cableSub = client.subscriptions?.find((s) => s.serviceType === ServiceType.CABLE_TV);
+                      const internetSub = client.subscriptions?.find((s) => s.serviceType === ServiceType.INTERNET);
+                      const bothSub = client.subscriptions?.find((s) => s.serviceType === ServiceType.BOTH_BUNDLE);
+                      const isBoth = (Boolean(cableSub) && Boolean(internetSub)) || Boolean(bothSub);
+                      const isCable = Boolean(cableSub) || (!internetSub && (sub?.serviceType === ServiceType.CABLE_TV || Boolean(client.macId || sub?.macId)));
+                      const mac = client.macId || cableSub?.macId || cableSub?.boxNumber || bothSub?.macId || sub?.macId || sub?.boxNumber;
+
+                      const cableProvName =
+                        cableSub && typeof cableSub.providerId === 'object' && cableSub.providerId !== null
+                          ? cableSub.providerId.name
+                          : bothSub && typeof bothSub.providerId === 'object' && bothSub.providerId !== null
+                          ? bothSub.providerId.name
+                          : typeof sub?.providerId === 'object' && sub?.providerId !== null && (isCable || isBoth)
+                          ? sub.providerId.name
+                          : 'Asianet';
+
+                      const internetProvName =
+                        internetSub && typeof internetSub.providerId === 'object' && internetSub.providerId !== null
+                          ? internetSub.providerId.name
+                          : !isCable && typeof sub?.providerId === 'object' && sub?.providerId !== null
+                          ? sub.providerId.name
+                          : 'Broadband ISP';
+
+                      const provName = isBoth
+                        ? `${cableProvName} + ${internetProvName}`
+                        : isCable
+                        ? cableProvName
+                        : internetProvName;
+
+                      const whatsappUrl = generateWhatsAppReminderUrl({
+                        templates: settings?.reminderTemplates,
+                        phone: client.whatsapp || client.phone || '',
+                        clientName: client.name,
+                        clientCode: client.clientCode,
+                        macId: mac || 'N/A',
+                        amountMinor: client.outstandingBalanceMinor,
+                        monthlyAmountMinor: client.monthlyAmountMinor,
+                        serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
+                        providerName: provName,
+                        address: client.address,
+                        businessName: settings?.businessName || 'CableDesk CRM',
+                      });
+
+                      return (
+                        <tr key={client._id} className="hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition">
+                          {/* Serial Number */}
+                          <td className="py-3 px-1.5 text-center font-mono text-[11px] font-bold text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                            {String(serialNo).padStart(2, '0')}
+                          </td>
+
+                          {/* Name & Code (Clickable to Profile / Dashboard) */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            <Link href={`/clients/${client._id}`} className="group inline-flex flex-col items-center justify-center">
+                              <div className="font-bold text-slate-900 dark:text-[#F8FAFC] text-sm group-hover:text-cyan-500 transition">
+                                {client.name}
+                              </div>
+                              <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono group-hover:underline">
+                                {client.clientCode}
+                              </div>
+                              {client.address && (
+                                <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[130px]" title={client.address}>
+                                  {client.address}
+                                </div>
+                              )}
+                            </Link>
+                          </td>
+
+                          {/* Service & Provider */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              {isBoth ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
+                                  Both (Cable + Net)
+                                </span>
+                              ) : isCable ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                                  Cable TV
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25">
+                                  Internet
+                                </span>
+                              )}
+                              <span className="font-bold text-slate-800 dark:text-slate-200 text-xs">{provName}</span>
+                            </div>
+                          </td>
+
+                          {/* MAC ID (Separate Dedicated Column) */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {mac ? (
+                              <span
+                                className="inline-flex items-center justify-center px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 tracking-wider select-all"
+                                title={`STB / Hardware MAC: ${mac}`}
+                              >
+                                {mac}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/[0.04] text-slate-400 dark:text-slate-500 border border-slate-200/50 dark:border-white/5">
+                                No MAC / Direct Line
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Phone */}
+                          <td className="py-3 px-2 text-center font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                            {client.phone}
+                          </td>
+
+                          {/* Tariff */}
+                          <td className="py-3 px-2 text-center font-bold text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
+                            <Money amountMinor={client.monthlyAmountMinor} />
+                          </td>
+
+                          {/* Balance */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {hasDue ? (
+                              <div className="flex flex-col items-center justify-center">
+                                <div className="text-rose-500 dark:text-rose-400 font-bold">
+                                  <Money amountMinor={client.outstandingBalanceMinor} />
+                                </div>
+                                <span className="text-[9px] font-bold uppercase text-rose-500">Overdue</span>
+                              </div>
+                            ) : hasWallet ? (
+                              <div className="flex flex-col items-center justify-center">
+                                <div className="text-cyan-600 dark:text-cyan-400 font-bold">
+                                  <Money amountMinor={client.walletBalanceMinor} />
+                                </div>
+                                <span className="text-[9px] font-bold uppercase text-cyan-500">Advance Wallet</span>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center justify-center gap-1 text-emerald-500 font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Paid Up</span>
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Account Status */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {(() => {
+                              const s = client.status || ClientStatus.ACTIVE;
+                              if (s === ClientStatus.ACTIVE) {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                                    Active
+                                  </span>
+                                );
+                              }
+                              if (s === ClientStatus.SUSPENDED_TEMPORARY) {
+                                return (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                                    title="Temporarily Suspended"
+                                  >
+                                    Suspended
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-500 border border-rose-500/25"
+                                  title={s}
+                                >
+                                  {s === ClientStatus.SUSPENDED_PERMANENT ? 'Barred' : s}
+                                </span>
+                              );
+                            })()}
+                          </td>
+
+                          {/* Collection Mode */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {client.collectionType === 'ONLINE' ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                                  <Globe className="w-3 h-3 text-purple-500" />
+                                  <span>Online Pay</span>
+                                </span>
+                                <span className="text-[9px] text-slate-400 dark:text-slate-500 font-medium">Direct / Admin</span>
+                              </div>
+                            ) : (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
+                                  <UserCheck className="w-3 h-3 text-emerald-500" />
+                                  <span>Agent Pay</span>
+                                </span>
+                                <span
+                                  className="text-[9px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[110px]"
+                                  title={typeof client.assignedAgentId === 'object' && client.assignedAgentId?.name ? client.assignedAgentId.name : 'Field Agent'}
+                                >
+                                  {typeof client.assignedAgentId === 'object' && client.assignedAgentId?.name ? client.assignedAgentId.name : 'Field Agent'}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Actions Column */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {user?.role === UserRole.COLLECTION_AGENT ? (
+                              <div className="inline-flex items-center justify-center gap-1.5">
+                                {/* Collection Agent Action 1: View Dashboard */}
+                                <Tooltip content="View Client 360° Profile & Billing Calendar">
+                                  <Link
+                                    href={`/clients/${client._id}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-cyan-500/25 bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition text-xs font-bold shadow-xs cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>Dashboard</span>
+                                  </Link>
+                                </Tooltip>
+
+                                {/* Collection Agent Action 2: Collect Payment (1 time per cycle lock) */}
+                                {client.collectionEditUnlock?.isUnlocked ? (
+                                  <Tooltip content="Super Admin approved payment correction. Click to edit previous entry.">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedClient(client);
+                                        setIsModalOpen(true);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition cursor-pointer animate-pulse"
+                                    >
+                                      <Unlock className="w-3.5 h-3.5 stroke-[2.5]" />
+                                      <span>Edit</span>
+                                    </button>
+                                  </Tooltip>
+                                ) : client.collectionEditUnlock?.requestedAt && !client.collectionEditUnlock?.isUnlocked ? (
+                                  <Tooltip content="Edit request submitted to Super Admin. Click to view status or cooldown.">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedClient(client);
+                                        setIsModalOpen(true);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-bold cursor-pointer transition"
+                                    >
+                                      <Clock className="w-3.5 h-3.5" />
+                                      <span>Pending</span>
+                                    </button>
+                                  </Tooltip>
+                                ) : client.collectionEditUnlock?.paymentId || (client.outstandingBalanceMinor ?? 0) === 0 ? (
+                                  <Tooltip content="Payment already recorded for current cycle. Click to view or request edit.">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedClient(client);
+                                        setIsModalOpen(true);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold cursor-pointer transition"
+                                    >
+                                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                      <span>Collected</span>
+                                    </button>
+                                  </Tooltip>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedClient(client);
+                                      setIsModalOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-bold shadow-md shadow-emerald-500/20 transition cursor-pointer"
+                                  >
+                                    <CreditCard className="w-3.5 h-3.5 stroke-[2.5]" />
+                                    <span>Collect</span>
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center justify-center gap-1">
+                                {/* 1. View Profile */}
+                                <Tooltip content="View Client 360° Profile & Ledger">
+                                  <Link
+                                    href={`/clients/${client._id}`}
+                                    className="p-1.5 rounded-lg border border-cyan-500/20 bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition inline-flex items-center justify-center cursor-pointer shadow-xs"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </Link>
+                                </Tooltip>
+
+                                {/* 2. Edit Profile — Direct link to the full Edit Page */}
+                                <Tooltip content="Edit Client Profile & Hardware Configuration">
+                                  <Link
+                                    href={`/clients/${client._id}/edit`}
+                                    className="p-1.5 rounded-lg border border-indigo-500/20 bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition inline-flex items-center justify-center cursor-pointer shadow-xs"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </Link>
+                                </Tooltip>
+
+                                {/* 3. Delete / Archive Account */}
+                                <Tooltip
+                                  content={
+                                    hasDue
+                                      ? `Cannot Delete: Outstanding balance of ${formatMinor(client.outstandingBalanceMinor)} pending`
+                                      : 'Archive Client Account'
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDelete(client)}
+                                    disabled={hasDue}
+                                    className={`p-1.5 rounded-lg border transition inline-flex items-center justify-center shadow-xs ${
+                                      hasDue
+                                        ? 'border-slate-300/40 dark:border-white/5 bg-slate-100 dark:bg-white/[0.02] text-slate-400/40 cursor-not-allowed opacity-40'
+                                        : 'border-rose-500/20 bg-rose-500/10 hover:bg-rose-500 text-rose-600 dark:text-rose-400 hover:text-white cursor-pointer'
+                                    }`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </Tooltip>
+
+                                {/* 4. WhatsApp Payment Reminder Notification - Super Admin Only */}
+                                {isSuperAdmin && (
+                                  hasDue ? (
+                                    <Tooltip content={`Dispatch WhatsApp Payment Reminder (Due: ${formatMinor(client.outstandingBalanceMinor)})`}>
+                                      <a
+                                        href={whatsappUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-[#25D366] text-emerald-600 dark:text-emerald-400 hover:text-white transition inline-flex items-center justify-center cursor-pointer shadow-xs"
+                                      >
+                                        <WhatsAppIcon className="w-3.5 h-3.5" />
+                                      </a>
+                                    </Tooltip>
+                                  ) : (
+                                    <Tooltip content="Account Settled — No Overdue Reminders">
+                                      <span className="p-1.5 rounded-lg border border-slate-300/40 dark:border-white/5 bg-slate-100 dark:bg-white/[0.02] text-slate-400/30 inline-flex items-center justify-center cursor-not-allowed opacity-30 select-none shadow-xs">
+                                        <WhatsAppIcon className="w-3.5 h-3.5" />
+                                      </span>
+                                    </Tooltip>
+                                  )
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Standard Enterprise Pagination */}
+              <Pagination
+                currentPage={currentPage}
+                totalItems={filteredClients.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                pageSizeOptions={[10, 25, 50]}
+                itemLabel="clients"
+              />
+            </>
+          )}
+        </div>
+
+
+
+        {/* Collection Modal for Cash/UPI Collections */}
+        <CollectionModal
+          isOpen={isModalOpen}
+          client={selectedClient}
+          onClose={() => {
+            setIsModalOpen(false);
+            setSelectedClient(null);
+          }}
+          onSuccess={() => void fetchClients()}
+        />
+
+        {/* ─── Delete / Archive Client Modal ─── */}
+        {isDeleteModalOpen && deletingClient && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200">
+            <div className="w-full max-w-md rounded-3xl glass-panel p-6 shadow-2xl border border-rose-500/30 space-y-4 animate-in zoom-in-95 duration-200">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-500 shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Archive Client Account
+                  </h3>
+                  <p className="text-xs text-rose-500 font-semibold">
+                    Permanent accounting audit preservation
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-rose-500/5 border border-rose-500/20 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Client:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{deletingClient.name}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Client Code:</span>
+                  <span className="font-mono text-cyan-600 dark:text-cyan-400 font-bold">{deletingClient.clientCode}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Outstanding Balance:</span>
+                  <span className="font-bold text-emerald-500">₹0.00 (All Clear)</span>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                In compliance with financial audit integrity, this client account will be soft-deleted. The line will be decommissioned and removed from active client listings, but all historical ledger receipts will remain preserved.
+              </p>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDelete()}
+                  disabled={isSubmittingDelete}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/30 transition cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSubmittingDelete ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Archiving...</span>
+                    </>
+                  ) : (
+                    <span>Confirm Archive</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

@@ -1,0 +1,303 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+}
+
+/* ─── Design tokens ──────────────────────────────────────────────────────────── */
+:root,
+html.dark,
+[data-theme="dark"],
+.dark {
+  --primary: 189 94% 43%;
+  --primary-foreground: 210 40% 98%;
+  --accent: 189 94% 43%;
+  --accent-foreground: 210 40% 98%;
+
+  /* Dark Canvas - Midnight Oceanic Teal */
+  --canvas-bg: #07151e;
+  --background: 202 62% 7%; /* #07151e */
+  --foreground: 210 40% 98%;
+  --muted: 204 40% 12%;
+  --muted-foreground: 215 20% 65%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 204 35% 18%;
+  --input: 204 35% 18%;
+  --ring: 189 94% 43%;
+
+  /* Glass surfaces - Dark Mode Oceanic Glass */
+  --glass-bg: rgba(13, 37, 49, 0.55);
+  --glass-bg-hover: rgba(18, 48, 64, 0.70);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border-hover: rgba(6, 182, 212, 0.35);
+  --glass-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.20), 0 20px 40px -15px rgba(0, 0, 0, 0.6);
+  --glass-card-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.20), 0 16px 36px -12px rgba(0, 0, 0, 0.5);
+  --glass-pill-bg: rgba(13, 37, 49, 0.6);
+  --glass-pill-border: rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(24px) saturate(160%);
+
+  /* Ambient Orb colors */
+  --orb-cyan: rgba(6, 182, 212, 0.35);
+  --orb-indigo: rgba(79, 70, 229, 0.30);
+  --orb-violet: rgba(124, 58, 237, 0.24);
+  --orb-teal: rgba(20, 184, 166, 0.28);
+
+  /* Tooltip */
+  --tooltip-bg: rgba(7, 21, 30, 0.95);
+  --tooltip-text: #f8fafc;
+  --tooltip-border: rgba(255, 255, 255, 0.15);
+
+  /* Typography */
+  --font-inter: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+}
+
+html.light,
+[data-theme="light"],
+.light {
+  --primary: 189 94% 38%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 189 94% 38%;
+  --accent-foreground: 0 0% 100%;
+
+  /* Light Canvas - Crisp Luminous Slate / Ice Blue */
+  --canvas-bg: #edf3f8;
+  --background: 210 40% 98%;
+  --foreground: 222 47% 11%;
+  --muted: 210 40% 96%;
+  --muted-foreground: 215 16% 47%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214 32% 91%;
+  --input: 214 32% 91%;
+  --ring: 189 94% 38%;
+
+  /* Glass surfaces - Frosted Crystal Liquid Glass */
+  --glass-bg: rgba(255, 255, 255, 0.76);
+  --glass-bg-hover: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.90);
+  --glass-border-hover: rgba(6, 182, 212, 0.5);
+  --glass-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.08), inset 0 1px 2px 0 rgba(255, 255, 255, 1.0);
+  --glass-card-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.06), inset 0 1px 2px 0 rgba(255, 255, 255, 1.0);
+  --glass-pill-bg: rgba(255, 255, 255, 0.75);
+  --glass-pill-border: rgba(203, 213, 225, 0.70);
+  --glass-blur: blur(24px) saturate(180%);
+
+  /* Ambient Orbs in Light Mode */
+  --orb-cyan: rgba(6, 182, 212, 0.20);
+  --orb-indigo: rgba(99, 102, 241, 0.16);
+  --orb-violet: rgba(168, 85, 247, 0.14);
+  --orb-teal: rgba(20, 184, 166, 0.16);
+
+  /* Tooltip */
+  --tooltip-bg: rgba(255, 255, 255, 0.96);
+  --tooltip-text: #0f172a;
+  --tooltip-border: rgba(203, 213, 225, 0.85);
+}
+
+/* ─── Base styles ─────────────────────────────────────────────────────────── */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--canvas-bg);
+  color: hsl(var(--foreground));
+  font-family: var(--font-inter);
+  overflow-x: hidden;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* ─── True Authentic Glassmorphism System ─────────────────────────────────── */
+.glass-panel {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: 1.5rem;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-panel:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--glass-border-hover);
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-card-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: 1.25rem;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-card:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--glass-border-hover);
+  transform: translateY(-2px);
+}
+
+.glass-pill {
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-pill-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: 9999px;
+  transition: all 0.2s ease;
+}
+
+.glass-pill:hover {
+  border-color: var(--glass-border-hover);
+}
+
+.glass-pill-active {
+  background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+  color: #ffffff !important;
+  font-weight: 700;
+  box-shadow: 0 8px 24px -4px rgba(6, 182, 212, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.glass-icon-circle {
+  border-radius: 9999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-card-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+.glass-sm {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Atmospheric Ambient Canvas */
+.ambient-canvas {
+  background-color: var(--canvas-bg);
+  position: relative;
+  min-height: 100vh;
+}
+
+/* Floating orb animations */
+@keyframes orb-float-1 {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(50px, 35px) scale(1.08); }
+}
+
+@keyframes orb-float-2 {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(-45px, -30px) scale(1.06); }
+}
+
+@keyframes orb-float-3 {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(30px, -40px) scale(1.1); }
+}
+
+.ambient-orb-1 {
+  animation: orb-float-1 20s ease-in-out infinite;
+}
+
+.ambient-orb-2 {
+  animation: orb-float-2 25s ease-in-out infinite;
+}
+
+.ambient-orb-3 {
+  animation: orb-float-3 22s ease-in-out infinite;
+}
+
+/* Atmospheric Ambient Canvas */
+.ambient-mesh {
+  background-color: var(--canvas-bg);
+  background-image: 
+    radial-gradient(at 0% 0%, var(--orb-cyan) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, var(--orb-indigo) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, var(--orb-violet) 0px, transparent 50%),
+    radial-gradient(at 0% 60%, var(--orb-teal) 0px, transparent 40%);
+}
+
+.text-gradient-primary {
+  background: linear-gradient(135deg, #38bdf8 0%, #22d3ee 50%, #818cf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.text-gradient-accent {
+  background: linear-gradient(135deg, #06b6d4 0%, #22d3ee 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Tabular numbers for financial data */
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--muted)) 25%,
+    hsl(var(--border)) 50%,
+    hsl(var(--muted)) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2s infinite;
+}
+
+/* ─── Scrollbar styling ───────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
