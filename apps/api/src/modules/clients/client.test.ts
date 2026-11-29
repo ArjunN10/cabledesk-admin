@@ -15,6 +15,7 @@ import {
   SuspensionType,
   ServiceType,
   PaymentMethod,
+  CollectionType,
 } from '@cabledesk/shared';
 
 describe('Client Management & 360 View Integration Tests', () => {
@@ -123,6 +124,31 @@ describe('Client Management & 360 View Integration Tests', () => {
     expect(client.monthlyAmountMinor).toBe(60000);
     expect(client.walletBalanceMinor).toBe(10000);
     expect(client.outstandingBalanceMinor).toBe(0); // ₹600 billed, ₹600 paid
+    expect(client.status).toBe(ClientStatus.ACTIVE);
+  });
+
+  it('should onboard a new client with assignedAgentId as null or unassigned', async () => {
+    const res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Direct Counter Client',
+        address: 'Shop 12, Market Complex',
+        phone: '9876543299',
+        collectionType: CollectionType.ONLINE,
+        assignedAgentId: null,
+        subscriptions: [
+          {
+            serviceType: ServiceType.INTERNET,
+            providerId,
+            planId,
+          },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    const client = (res.body as { data: { clientCode: string; status: string } }).data;
+    expect(client.clientCode).toBeDefined();
     expect(client.status).toBe(ClientStatus.ACTIVE);
   });
 

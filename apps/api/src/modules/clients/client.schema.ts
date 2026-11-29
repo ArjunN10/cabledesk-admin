@@ -4,13 +4,13 @@ import { ClientStatus, SuspensionType, ServiceType, PaymentMethod, CollectionTyp
 export const ClientSubscriptionInputSchema = z.object({
   serviceType: z.nativeEnum(ServiceType),
   providerId: z.string().min(1, 'Provider ID is required'),
-  planId: z.string().optional(),
+  planId: z.string().nullable().optional().or(z.literal('')),
   amountMinor: z.number().int().min(0).optional(),
-  planName: z.string().trim().optional(),
-  boxNumber: z.string().trim().optional(),
-  macId: z.string().trim().optional(),
-  additionalProviderIds: z.array(z.string()).max(5).optional(),
-  startedAt: z.coerce.date().optional(),
+  planName: z.string().trim().nullable().optional(),
+  boxNumber: z.string().trim().nullable().optional().or(z.literal('')),
+  macId: z.string().trim().nullable().optional().or(z.literal('')),
+  additionalProviderIds: z.array(z.string()).max(5).nullable().optional(),
+  startedAt: z.coerce.date().nullable().optional(),
 });
 
 export const CreateClientSchema = z.object({
@@ -21,13 +21,13 @@ export const CreateClientSchema = z.object({
     .trim()
     .min(7, 'Phone number must be at least 7 characters')
     .max(15, 'Phone number cannot exceed 15 characters'),
-  whatsapp: z.string().trim().optional(),
-  email: z.string().trim().email('Invalid email address').optional().or(z.literal('')),
-  macId: z.string().trim().optional(),
-  additionalProviderIds: z.array(z.string()).max(5).optional(),
+  whatsapp: z.string().trim().nullable().optional().or(z.literal('')),
+  email: z.string().trim().email('Invalid email address').nullable().optional().or(z.literal('')),
+  macId: z.string().trim().nullable().optional().or(z.literal('')),
+  additionalProviderIds: z.array(z.string()).max(5).nullable().optional(),
   collectionType: z.nativeEnum(CollectionType).default(CollectionType.AGENT),
-  assignedAgentId: z.string().optional().or(z.literal('')),
-  activationDate: z.coerce.date().optional(),
+  assignedAgentId: z.string().nullable().optional().or(z.literal('')),
+  activationDate: z.coerce.date().nullable().optional(),
   billingStartMonth: z
     .object({
       year: z.number().int().min(2000).max(2100),
@@ -38,10 +38,10 @@ export const CreateClientSchema = z.object({
   subscriptions: z
     .array(ClientSubscriptionInputSchema)
     .min(1, 'At least one subscription (Internet or Cable TV) is required'),
-  notes: z.string().trim().optional(),
+  notes: z.string().trim().nullable().optional().or(z.literal('')),
   initialPaymentMinor: z.number().int().min(0).optional(),
   initialPaymentMethod: z.nativeEnum(PaymentMethod).optional(),
-  initialPaymentNote: z.string().trim().optional(),
+  initialPaymentNote: z.string().trim().nullable().optional().or(z.literal('')),
   initialWalletTopupMinor: z.number().int().min(0).optional(),
 });
 
@@ -49,14 +49,14 @@ export const UpdateClientSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').optional(),
   address: z.string().trim().min(3, 'Address must be at least 3 characters').optional(),
   phone: z.string().trim().min(7).max(15).optional(),
-  whatsapp: z.string().trim().optional(),
-  email: z.string().trim().email('Invalid email address').optional().or(z.literal('')),
+  whatsapp: z.string().trim().nullable().optional().or(z.literal('')),
+  email: z.string().trim().email('Invalid email address').nullable().optional().or(z.literal('')),
   collectionType: z.nativeEnum(CollectionType).optional(),
-  assignedAgentId: z.string().nullable().optional(),
-  notes: z.string().trim().optional(),
+  assignedAgentId: z.string().nullable().optional().or(z.literal('')),
+  notes: z.string().trim().nullable().optional().or(z.literal('')),
   monthlyAmountMinor: z.number().int().min(0).optional(),
-  macId: z.string().trim().optional(),
-  additionalProviderIds: z.array(z.string()).max(5).optional(),
+  macId: z.string().trim().nullable().optional().or(z.literal('')),
+  additionalProviderIds: z.array(z.string()).max(5).nullable().optional(),
   subscriptions: z.array(ClientSubscriptionInputSchema).optional(),
 });
 

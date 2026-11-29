@@ -7,36 +7,36 @@ export type { IClient, ISubscription, ISuspension, IClientRemark, ICollectionEdi
 export interface CreateClientSubscriptionInput {
   serviceType: ServiceType;
   providerId: string;
-  planId?: string;
+  planId?: string | null;
   amountMinor?: number;
-  planName?: string;
-  boxNumber?: string;
-  macId?: string;
-  additionalProviderIds?: string[];
-  startedAt?: Date;
+  planName?: string | null;
+  boxNumber?: string | null;
+  macId?: string | null;
+  additionalProviderIds?: string[] | null;
+  startedAt?: Date | null;
 }
 
 export interface CreateClientInput {
   name: string;
   address: string;
   phone: string;
-  whatsapp?: string;
-  email?: string;
-  macId?: string;
-  additionalProviderIds?: string[];
+  whatsapp?: string | null;
+  email?: string | null;
+  macId?: string | null;
+  additionalProviderIds?: string[] | null;
   collectionType?: CollectionType;
-  assignedAgentId?: string;
-  activationDate?: string | Date;
+  assignedAgentId?: string | null;
+  activationDate?: string | Date | null;
   billingStartMonth?: {
     year: number;
     month: number;
   };
   monthlyAmountMinor?: number;
   subscriptions: CreateClientSubscriptionInput[];
-  notes?: string;
+  notes?: string | null;
   initialPaymentMinor?: number;
   initialPaymentMethod?: PaymentMethod;
-  initialPaymentNote?: string;
+  initialPaymentNote?: string | null;
   initialWalletTopupMinor?: number;
 }
 
@@ -44,14 +44,14 @@ export interface UpdateClientInput {
   name?: string;
   address?: string;
   phone?: string;
-  whatsapp?: string;
-  email?: string;
+  whatsapp?: string | null;
+  email?: string | null;
   collectionType?: CollectionType;
   assignedAgentId?: string | null;
-  notes?: string;
+  notes?: string | null;
   monthlyAmountMinor?: number;
-  macId?: string;
-  additionalProviderIds?: string[];
+  macId?: string | null;
+  additionalProviderIds?: string[] | null;
   subscriptions?: CreateClientSubscriptionInput[];
 }
 
@@ -71,7 +71,7 @@ export interface ClientListFilters {
   q?: string;
   status?: ClientStatus;
   collectionType?: CollectionType;
-  assignedAgentId?: string;
+  assignedAgentId?: string | null;
   paymentState?: string;
   page?: number;
   limit?: number;

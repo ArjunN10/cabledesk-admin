@@ -131,11 +131,11 @@ export class ClientService {
           serviceType: subInput.serviceType,
           providerId: new Types.ObjectId(subInput.providerId),
           planId: planObjectId,
-          planName: subInput.planName,
+          planName: subInput.planName || undefined,
           planAmountSnapshotMinor: subAmountMinor,
-          boxNumber: subInput.boxNumber,
-          macId: subInput.macId || input.macId,
-          additionalProviderIds: (subInput.additionalProviderIds || input.additionalProviderIds || []).map(
+          boxNumber: subInput.boxNumber || undefined,
+          macId: (subInput.macId || input.macId) || undefined,
+          additionalProviderIds: ((subInput.additionalProviderIds || input.additionalProviderIds || []) as string[]).map(
             (id: string) => new Types.ObjectId(id)
           ),
           startedAt: subInput.startedAt || new Date(),
@@ -168,8 +168,8 @@ export class ClientService {
             phone: input.phone.trim(),
             whatsapp: input.whatsapp?.trim() || input.phone.trim(),
             email: input.email?.trim() || undefined,
-            macId: input.macId,
-            additionalProviderIds: (input.additionalProviderIds || []).map((id: string) => new Types.ObjectId(id)),
+            macId: input.macId?.trim() || undefined,
+            additionalProviderIds: ((input.additionalProviderIds || []) as string[]).map((id: string) => new Types.ObjectId(id)),
             collectionType,
             assignedAgentId,
             subscriptions: processedSubscriptions,
@@ -179,7 +179,7 @@ export class ClientService {
             status: ClientStatus.ACTIVE,
             walletBalanceMinor: 0,
             outstandingBalanceMinor: 0,
-            notes: input.notes?.trim(),
+            notes: input.notes?.trim() || undefined,
             remarks: [],
           },
         ],
@@ -581,16 +581,16 @@ export class ClientService {
         update.assignedAgentId = undefined;
       }
     }
-    if (input.notes !== undefined) update.notes = input.notes?.trim();
+    if (input.notes !== undefined) update.notes = input.notes?.trim() || undefined;
     if (input.monthlyAmountMinor !== undefined) {
       assertMinorUnit(input.monthlyAmountMinor, 'monthlyAmountMinor');
       update.monthlyAmountMinor = input.monthlyAmountMinor;
     }
     if (input.macId !== undefined) {
-      update.macId = input.macId.trim() || undefined;
+      update.macId = input.macId?.trim() || undefined;
     }
     if (input.additionalProviderIds !== undefined) {
-      update.additionalProviderIds = input.additionalProviderIds.map(
+      update.additionalProviderIds = ((input.additionalProviderIds || []) as string[]).map(
         (id) => new Types.ObjectId(id)
       );
     }
@@ -609,11 +609,11 @@ export class ClientService {
         processedSubscriptions.push({
           serviceType: subInput.serviceType,
           providerId: new Types.ObjectId(subInput.providerId),
-          planName: subInput.planName,
+          planName: subInput.planName || undefined,
           planAmountSnapshotMinor: subAmountMinor,
-          boxNumber: subInput.boxNumber || subInput.macId || input.macId || client.macId,
-          macId: subInput.macId || input.macId || client.macId,
-          additionalProviderIds: (subInput.additionalProviderIds || input.additionalProviderIds || []).map(
+          boxNumber: (subInput.boxNumber || subInput.macId || input.macId || client.macId) || undefined,
+          macId: (subInput.macId || input.macId || client.macId) || undefined,
+          additionalProviderIds: ((subInput.additionalProviderIds || input.additionalProviderIds || []) as string[]).map(
             (pid: string) => new Types.ObjectId(pid)
           ),
           startedAt: subInput.startedAt || new Date(),
