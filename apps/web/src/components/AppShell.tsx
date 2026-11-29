@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useBrand } from '@/lib/brand-context';
 import { apiClient } from '@/lib/api-client';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { InstallPwaButton } from '@/components/InstallPwaButton';
 import { Tooltip, TooltipProvider } from '@/components/Tooltip';
 import { UserRole } from '@cabledesk/shared';
 import {
@@ -749,6 +750,9 @@ export function AppShell({ children }: AppShellProps) {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                 </span>
               </div>
+
+              {/* Install PWA App Button */}
+              <InstallPwaButton />
 
               {/* Interactive Notification Bell Popover */}
               <div className="relative" ref={notifRef}>
