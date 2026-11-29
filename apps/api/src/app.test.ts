@@ -40,4 +40,30 @@ describe('App Health Endpoints', () => {
     expect(body.success).toBe(false);
     expect(body.error.code).toBe('INVALID_INPUT');
   });
+
+  describe('CORS configuration', () => {
+    it('allows origin from localhost:3000', async () => {
+      const res = await request(app)
+        .options('/health/live')
+        .set('Origin', 'http://localhost:3000')
+        .set('Access-Control-Request-Method', 'GET');
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+    });
+
+    it('allows origin from https://cabledesk-admin.vercel.app', async () => {
+      const res = await request(app)
+        .options('/health/live')
+        .set('Origin', 'https://cabledesk-admin.vercel.app')
+        .set('Access-Control-Request-Method', 'GET');
+      expect(res.headers['access-control-allow-origin']).toBe('https://cabledesk-admin.vercel.app');
+    });
+
+    it('normalizes origin with trailing slash from client', async () => {
+      const res = await request(app)
+        .options('/health/live')
+        .set('Origin', 'https://cabledesk-admin.vercel.app/')
+        .set('Access-Control-Request-Method', 'GET');
+      expect(res.headers['access-control-allow-origin']).toBe('https://cabledesk-admin.vercel.app/');
+    });
+  });
 });

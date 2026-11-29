@@ -46,11 +46,27 @@ app.use(
 );
 
 // ─── CORS ─────────────────────────────────────────────────────────────────────
-const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim());
+const normalizeOrigin = (url: string) => url.trim().replace(/\/+$/, '');
+const allowedOrigins = env.CORS_ORIGIN.split(',').map(normalizeOrigin).filter(Boolean);
+
+const isOriginAllowed = (origin: string): boolean => {
+  const normalized = normalizeOrigin(origin);
+  if (allowedOrigins.includes('*')) return true;
+  if (allowedOrigins.includes(normalized)) return true;
+
+  return allowedOrigins.some((allowed) => {
+    if (allowed.includes('*')) {
+      const pattern = allowed.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      return new RegExp(`^${pattern}$`, 'i').test(normalized);
+    }
+    return false;
+  });
+};
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || isOriginAllowed(origin)) {
         callback(null, true);
       } else {
         callback(new Error(`Origin ${origin} not allowed by CORS`));
