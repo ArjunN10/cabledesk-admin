@@ -1053,14 +1053,9 @@ export default function ClientProfileDashboardPage({
                     <Calendar className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
-                        Billing Ledger
-                      </h2>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25 shrink-0">
-                        {selectedYear}
-                      </span>
-                    </div>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
+                      Billing Ledger
+                    </h2>
                     <p className="text-[10px] sm:text-xs text-slate-500 dark:text-[#94A3B8] hidden sm:block truncate">
                       Monthly cycle dues, collections & paid records
                     </p>
