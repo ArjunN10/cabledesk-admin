@@ -54,6 +54,9 @@ export default function AuthLayout({
           <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 font-medium tracking-wide">
             Next-Gen Cable TV &amp; Broadband Operator Platform
           </p>
+          <div className="mt-1.5 px-3 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold tracking-wide">
+            Owned &amp; Operated by Rajesh N • Located in Puthukode
+          </div>
         </div>
 
         {/* Translucent Glass Card */}
@@ -68,7 +71,7 @@ export default function AuthLayout({
             <span>Fintech-Grade ACID Ledger • AES-256 Backups • Argon2id</span>
           </div>
           <p className="text-[11px] opacity-75">
-            © {new Date().getFullYear()} {businessName}. All rights reserved.
+            © {new Date().getFullYear()} Digital Cable Vision • Puthukode. All rights reserved.
           </p>
         </div>
       </div>

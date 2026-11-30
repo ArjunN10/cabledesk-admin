@@ -18,7 +18,7 @@ interface BrandContextType {
   refreshBrand: () => Promise<void>;
 }
 
-const DEFAULT_BRAND_NAME = 'CableDesk CRM';
+const DEFAULT_BRAND_NAME = 'Digital Cable Vision';
 
 const BrandContext = createContext<BrandContextType>({
   businessName: DEFAULT_BRAND_NAME,

@@ -358,7 +358,7 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
       const waUrl =
         res.data.whatsAppUrl ||
         generateWhatsAppReceiptUrl({
-          businessName: businessName || 'CableDesk CRM',
+          businessName: businessName || 'Digital Cable Vision',
           receiptNo: res.data.payment.receiptNo,
           date: new Date(),
           clientName: client.name,

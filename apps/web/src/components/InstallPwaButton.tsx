@@ -38,7 +38,7 @@ export function InstallPwaButton() {
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
-      toast.success('CableDesk CRM installed successfully as an App!');
+      toast.success('Digital Cable Vision installed successfully as an App!');
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -70,7 +70,7 @@ export function InstallPwaButton() {
         icon: <Share className="w-4 h-4 text-cyan-400" />,
       });
     } else {
-      toast.info('App installation ready. Click the Install icon in your browser address bar (top right).', {
+      toast.info('Digital Cable Vision is ready to install. Click the Install icon in your browser address bar.', {
         duration: 5000,
       });
     }
@@ -81,7 +81,7 @@ export function InstallPwaButton() {
       type="button"
       onClick={handleInstallClick}
       className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 transition-all shadow-sm group cursor-pointer"
-      title="Install CableDesk CRM as App on this PC or Phone"
+      title="Install Digital Cable Vision as App on this PC or Phone"
     >
       <Download className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 group-hover:scale-110 transition-transform" />
       <span>Install App</span>

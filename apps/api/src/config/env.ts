@@ -18,7 +18,7 @@ const envSchema = z.object({
     .default('4000')
     .transform((v) => parseInt(v, 10))
     .pipe(z.number().int().min(1).max(65535)),
-  APP_NAME: z.string().default('CableDesk CRM'),
+  APP_NAME: z.string().default('Digital Cable Vision'),
 
   // Database
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),

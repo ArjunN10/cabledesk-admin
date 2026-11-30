@@ -1,5 +1,5 @@
-// CableDesk CRM / Digital Cable Vision - Progressive Web App Service Worker
-const CACHE_NAME = 'cabledesk-pwa-v1';
+// Digital Cable Vision - Progressive Web App Service Worker
+const CACHE_NAME = 'dcv-pwa-v1';
 
 const STATIC_ASSETS = [
   '/',
@@ -82,7 +82,7 @@ self.addEventListener('fetch', (event) => {
           if (cached) return cached;
           const rootCached = await caches.match('/');
           if (rootCached) return rootCached;
-          return new Response('Offline - CableDesk CRM is available once reconnected.', {
+          return new Response('Offline - Digital Cable Vision is available once reconnected.', {
             headers: { 'Content-Type': 'text/plain' },
           });
         })

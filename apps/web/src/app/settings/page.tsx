@@ -161,7 +161,7 @@ export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   // Form states
-  const [businessName, setBusinessName] = useState('CableDesk CRM');
+  const [businessName, setBusinessName] = useState('Digital Cable Vision');
   const [logo, setLogo] = useState('');
   const [currency, setCurrency] = useState('INR');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -239,7 +239,7 @@ export default function SettingsPage() {
       const res = await apiClient<SettingsData>('/api/v1/settings');
       if (res.success && res.data) {
         const s = res.data;
-        setBusinessName(s.businessName || 'CableDesk CRM');
+        setBusinessName(s.businessName || 'Digital Cable Vision');
         setLogo(s.logo || '');
         setCurrency(s.currency || 'INR');
         setLocale(s.locale || 'en-IN');
@@ -559,7 +559,7 @@ export default function SettingsPage() {
           serviceType: 'Cable TV',
           providerName: 'Asianet Digital Cable',
           address: 'Flat 4B, Marine View Apartments',
-          businessName: businessName || 'CableDesk CRM',
+          businessName: businessName || 'Digital Cable Vision',
           label: 'Cable TV (Ramesh Kumar, STB MAC: HIMALAYAS CHENNAI SU)',
         };
       case 'INTERNET':
@@ -576,7 +576,7 @@ export default function SettingsPage() {
           serviceType: 'Broadband Internet',
           providerName: 'Kerala Vision Fiber',
           address: 'Plot 22, Green Valley Enclave',
-          businessName: businessName || 'CableDesk CRM',
+          businessName: businessName || 'Digital Cable Vision',
           label: 'Fiber Broadband (Anita Sharma, 100Mbps FTTH)',
         };
       case 'BOTH':
@@ -593,7 +593,7 @@ export default function SettingsPage() {
           serviceType: 'Cable & Broadband Combo',
           providerName: 'Asianet & Railwire',
           address: 'Villa 14, Royal Palm Residency',
-          businessName: businessName || 'CableDesk CRM',
+          businessName: businessName || 'Digital Cable Vision',
           label: 'Combo Bundle (Vikram Patel, Cable TV + Fiber Internet)',
         };
       case 'GENERAL':
@@ -611,7 +611,7 @@ export default function SettingsPage() {
           serviceType: 'Subscription Service',
           providerName: 'Asianet',
           address: 'Flat 120, Main Avenue',
-          businessName: businessName || 'CableDesk CRM',
+          businessName: businessName || 'Digital Cable Vision',
           label: 'General Fallback (Zubair Khan, Default Fallback Message)',
         };
     }

@@ -596,7 +596,7 @@ export default function ClientProfileDashboardPage({
     serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
     providerName: providerName,
     address: client.address,
-    businessName: settings?.businessName || 'CableDesk CRM',
+    businessName: settings?.businessName || 'Digital Cable Vision',
   });
 
   return (

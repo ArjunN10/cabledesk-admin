@@ -11,7 +11,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: APP_NAME
-        value: CableDesk CRM
+        value: Digital Cable Vision
       - key: CORS_ORIGIN
         value: https://cabledesk-admin.vercel.app, http://localhost:3000
       - key: JWT_ACCESS_EXPIRES_IN

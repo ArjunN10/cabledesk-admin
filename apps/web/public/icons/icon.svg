@@ -3,24 +3,30 @@
   <rect width="512" height="512" rx="112" fill="#0A0F1D"/>
   
   <!-- Outer glowing gradient squircle -->
-  <rect x="40" y="40" width="432" height="432" rx="96" fill="url(#brandGrad)" />
+  <rect x="36" y="36" width="440" height="440" rx="100" fill="url(#dcvGrad)" />
   
   <!-- Inner dark display surface -->
-  <rect x="96" y="140" width="320" height="230" rx="40" fill="#0F172A" stroke="#1E293B" stroke-width="4"/>
+  <rect x="85" y="130" width="342" height="245" rx="44" fill="#0B1120" stroke="#22D3EE" stroke-opacity="0.5" stroke-width="3"/>
   
-  <!-- Antenna -->
-  <path d="M256 140 L180 70 M256 140 L332 70" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <!-- Antenna with signal orbs -->
+  <path d="M256 130 L170 50 M256 130 L342 50" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="170" cy="50" r="10" fill="#22D3EE"/>
+  <circle cx="342" cy="50" r="10" fill="#22D3EE"/>
   
   <!-- Base stand -->
-  <path d="M256 370 L256 420 M190 420 L322 420" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <path d="M256 375 L256 425 M180 425 L332 425" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
   
-  <!-- Pulse signal inside screen -->
-  <path d="M140 255 L200 210 L270 300 L320 230 L370 255" stroke="#22D3EE" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Bold DCV Monogram -->
+  <text x="256" y="260" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="94" letter-spacing="4">DCV</text>
+  
+  <!-- Pulse signal wave across screen bottom -->
+  <path d="M140 315 L200 280 L260 340 L315 285 L372 315" stroke="#06B6D4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
   
   <defs>
-    <linearGradient id="brandGrad" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+    <linearGradient id="dcvGrad" x1="36" y1="36" x2="476" y2="476" gradientUnits="userSpaceOnUse">
       <stop stop-color="#06B6D4"/>
-      <stop offset="1" stop-color="#4F46E5"/>
+      <stop offset="0.5" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#6366F1"/>
     </linearGradient>
   </defs>
 </svg>

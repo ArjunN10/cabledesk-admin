@@ -2,9 +2,9 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'CableDesk CRM',
-    short_name: 'CableDesk',
-    description: 'Next-Gen Cable TV & Internet Broadband Operator Platform',
+    name: 'Digital Cable Vision',
+    short_name: 'Digital Cable',
+    description: 'Digital Cable Vision — Next-Gen Cable TV & High-Speed Broadband Platform, owned and operated by Rajesh N, located in Puthukode.',
     start_url: '/',
     id: '/',
     display: 'standalone',
@@ -46,23 +46,23 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ['business', 'productivity', 'utilities'],
     shortcuts: [
       {
-        name: 'Field Agent App',
+        name: 'Field Collection App',
         short_name: 'Agent App',
-        description: 'Quick collections and receipt printing for field agents',
+        description: 'Digital Cable Vision mobile collections and receipt printing for field agents',
         url: '/agent',
         icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
       },
       {
-        name: 'Client Directory',
-        short_name: 'Clients',
-        description: 'View client accounts, lines and balances',
+        name: 'Subscriber Directory',
+        short_name: 'Subscribers',
+        description: 'View Digital Cable Vision client accounts, connections and balances',
         url: '/clients',
         icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
       },
       {
-        name: 'Reports & Revenue',
+        name: 'Accounts & Revenue',
         short_name: 'Reports',
-        description: 'Ledger statements and collections analytics',
+        description: 'Financial ledger statements and collections telemetry',
         url: '/reports',
         icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
       },
