@@ -1358,7 +1358,7 @@ export default function ClientProfileDashboardPage({
                           {/* Month Header & Status Badge */}
                           <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-sm font-black text-slate-900 dark:text-[#F8FAFC] truncate">
+                              <span className="text-sm font-black text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
                                 {m.monthName}
                               </span>
                               <span className="text-[10px] text-slate-400 font-medium">
@@ -1377,21 +1377,24 @@ export default function ClientProfileDashboardPage({
                               )}
                             </div>
 
-                            <span
-                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${
-                                isPaid
-                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                  : isPartial
-                                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                  : isUnpaid
-                                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 animate-pulse'
-                                  : isWaived
-                                  ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400'
-                                  : 'bg-slate-500/15 text-slate-400'
-                              }`}
-                            >
-                              {m.statusLabel || m.status}
-                            </span>
+                            {/* Status Badge (Excluded for current month if partial so month name is fully visible) */}
+                            {!(isCurrent && isPartial) && (
+                              <span
+                                className={`shrink-0 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${
+                                  isPaid
+                                    ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                    : isPartial
+                                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                    : isUnpaid
+                                    ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 animate-pulse'
+                                    : isWaived
+                                    ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400'
+                                    : 'bg-slate-500/15 text-slate-400'
+                                }`}
+                              >
+                                {m.statusLabel || m.status}
+                              </span>
+                            )}
                           </div>
 
                           {/* Financial Amounts Breakdown */}
