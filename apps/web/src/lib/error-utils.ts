@@ -92,10 +92,10 @@ export function formatErrorMessage(err: unknown, fallbackMessage = 'An unexpecte
         const details = err.details as { suggestion?: string } | undefined;
         return {
           title: 'Server Connection Timeout',
-          message: err.message || 'Could not establish connection to the CableDesk API server.',
+          message: err.message || 'Could not establish connection to the Digital Cable Vision API server.',
           suggestion:
             details?.suggestion ||
-            'If using Render Free Tier, the backend may take ~30 seconds to wake up from idle. Please wait a moment and click Retry Connection.',
+            'The backend service may be waking up from idle (~30 seconds on Render) or restarting after a deployment. Please wait a moment and try again.',
           code: err.code,
           status: err.status,
         };

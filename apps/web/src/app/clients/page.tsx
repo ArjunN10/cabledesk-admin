@@ -275,7 +275,11 @@ export default function ClientsPage() {
       }
     } catch (err: unknown) {
       const formatted = formatErrorMessage(err, 'Failed to archive client');
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsSubmittingDelete(false);
     }

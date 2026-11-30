@@ -555,7 +555,11 @@ function ClientFormContent({ editClientId: directEditId }: NewClientPageProps) {
         err,
         isEditMode ? 'Failed to update client configuration' : 'Failed to onboard client'
       );
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsSubmitting(false);
     }

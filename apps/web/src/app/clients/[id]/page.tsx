@@ -304,7 +304,11 @@ export default function ClientProfileDashboardPage({
       }
     } catch (err: unknown) {
       const formatted = formatErrorMessage(err, 'Failed to load client 360 profile');
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -355,7 +359,11 @@ export default function ClientProfileDashboardPage({
       void fetchClient360(selectedYear, false);
     } catch (err: unknown) {
       const formatted = formatErrorMessage(err, 'Failed to approve edit');
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsApprovingEdit(false);
     }
@@ -372,7 +380,11 @@ export default function ClientProfileDashboardPage({
       void fetchClient360(selectedYear, false);
     } catch (err: unknown) {
       const formatted = formatErrorMessage(err, 'Failed to revoke edit');
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsRevokingEdit(false);
     }
@@ -415,7 +427,11 @@ export default function ClientProfileDashboardPage({
       }
     } catch (err: unknown) {
       const formatted = formatErrorMessage(err, 'Failed to update client status');
-      toast.error(`${formatted.title}: ${formatted.message}`);
+      toast.error(formatted.title, {
+        description: formatted.suggestion
+          ? `${formatted.message} ${formatted.suggestion}`
+          : formatted.message,
+      });
     } finally {
       setIsSubmittingSuspension(false);
     }

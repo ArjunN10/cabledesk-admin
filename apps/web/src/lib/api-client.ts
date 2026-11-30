@@ -196,9 +196,9 @@ export async function apiClient<T>(
       window.location.hostname !== '127.0.0.1' &&
       url.includes('localhost');
 
-    let userMessage = 'Unable to establish connection to the CableDesk API server.';
+    let userMessage = 'Unable to establish connection to the Digital Cable Vision API server.';
     let suggestion =
-      'If using Render Free Tier, the backend server may take ~30 seconds to wake up from idle. Please wait a moment and retry.';
+      'The backend service may be waking up from idle (~30 seconds on Render) or restarting after a deployment. Please wait a moment and retry.';
 
     if (isLocalhostInProd) {
       userMessage = 'API connection misconfiguration detected.';
