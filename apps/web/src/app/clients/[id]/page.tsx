@@ -57,6 +57,8 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   LayoutGrid,
   CalendarX2,
   Table,
@@ -257,6 +259,7 @@ export default function ClientProfileDashboardPage({
   const [activeTab, setActiveTab] = useState<'calendar' | 'payments' | 'wallet' | 'ledger' | 'remarks'>('calendar');
   const [calendarViewMode, setCalendarViewMode] = useState<'grid' | 'table'>('grid');
   const [calendarStatusFilter, setCalendarStatusFilter] = useState<'all' | 'active' | 'pending' | 'settled'>('all');
+  const [calendarScope, setCalendarScope] = useState<'focus' | 'all'>('focus');
 
   // Quick Action Modals
   const [isCollectionModalOpen, setIsCollectionModalOpen] = useState(false);
@@ -486,21 +489,53 @@ export default function ClientProfileDashboardPage({
   const currentSystemYear = new Date().getFullYear();
   const availableYears = [currentSystemYear + 1, currentSystemYear, currentSystemYear - 1, currentSystemYear - 2];
 
-  const filteredMonths = useMemo(() => {
+  // Month sets for Focus View (Previous, Current, Next, plus any overdue) vs All 12 Months
+  const displayedMonths = useMemo(() => {
     if (!data?.calendarGrid?.months) return [];
+    const all = data.calendarGrid.months;
+
+    let baseList = all;
+    if (calendarScope === 'focus') {
+      const isSelectedCurrentYear = selectedYear === currentSystemYear;
+      if (isSelectedCurrentYear) {
+        const prevMonthNum = currentMonthNum - 1;
+        const nextMonthNum = currentMonthNum + 1;
+
+        baseList = all.filter((m) => {
+          // Always include current month
+          if (m.month === currentMonthNum || m.isCurrentMonth) return true;
+          // Always include previous month
+          if (m.month === prevMonthNum) return true;
+          // Always include next month
+          if (m.month === nextMonthNum) return true;
+          // Always include any month with outstanding dues
+          if (m.outstandingMinor > 0 || m.status === 'UNPAID' || m.status === 'PARTIAL') return true;
+          return false;
+        });
+      } else {
+        // In past/future years, show cycles that had activity or dues
+        const withActivity = all.filter((m) => m.status !== 'NOT_ACTIVE' && m.status !== 'FUTURE');
+        baseList = withActivity.length > 0 ? withActivity : all.slice(0, 3);
+      }
+    }
+
+    // Apply status filter if active
     if (calendarStatusFilter === 'active') {
-      return data.calendarGrid.months.filter(
+      return baseList.filter(
         (m) => m.status !== 'NOT_ACTIVE' && m.status !== 'FUTURE' && m.status !== 'UPCOMING'
       );
     }
     if (calendarStatusFilter === 'pending') {
-      return data.calendarGrid.months.filter((m) => m.status === 'UNPAID' || m.status === 'PARTIAL');
+      return baseList.filter((m) => m.status === 'UNPAID' || m.status === 'PARTIAL');
     }
     if (calendarStatusFilter === 'settled') {
-      return data.calendarGrid.months.filter((m) => m.status === 'PAID' || m.status === 'WAIVED');
+      return baseList.filter((m) => m.status === 'PAID' || m.status === 'WAIVED');
     }
-    return data.calendarGrid.months;
-  }, [data?.calendarGrid?.months, calendarStatusFilter]);
+    return baseList;
+  }, [data?.calendarGrid?.months, calendarScope, selectedYear, currentSystemYear, currentMonthNum, calendarStatusFilter]);
+
+  const filteredMonths = displayedMonths;
+  const hiddenMonthsCount = Math.max(0, (data?.calendarGrid?.months?.length || 12) - displayedMonths.length);
 
   const monthCounts = useMemo(() => {
     const list = data?.calendarGrid?.months || [];
@@ -998,595 +1033,8 @@ export default function ClientProfileDashboardPage({
           </div>
         </div>
 
-        {/* ─── Row 2: 12-Month Paid & Dues Calendar Grid with Yearly Filter ─── */}
-        <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-5">
-          {/* Header Controls: Title, Year Stepper, View Switcher */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC] flex items-center gap-2">
-                  <span>Monthly Subscription & Paid History</span>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25">
-                    {selectedYear} Ledger
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                  Cycle-by-cycle billing, payments collected, and ledger settlement status
-                </p>
-              </div>
-            </div>
-
-            {/* Year Quick Stepper & View Mode Switcher */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              {/* Year Navigation Stepper */}
-              <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
-                <button
-                  type="button"
-                  onClick={handlePrevYear}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                  title="Previous Year"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
-                  className="px-2.5 py-1 bg-transparent text-xs font-black text-slate-900 dark:text-white focus:outline-none cursor-pointer text-center"
-                >
-                  {availableYears.map((yr) => (
-                    <option key={yr} value={yr} className="dark:bg-slate-900">
-                      Year {yr}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleNextYear}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                  title="Next Year"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* View Switcher: Grid vs Table */}
-              <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
-                <button
-                  type="button"
-                  onClick={() => setCalendarViewMode('grid')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    calendarViewMode === 'grid'
-                      ? 'bg-cyan-500 text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Grid</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarViewMode('table')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    calendarViewMode === 'table'
-                      ? 'bg-cyan-500 text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Table className="w-3.5 h-3.5" />
-                  <span>Timeline</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Filter Pills & Status Legend */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCalendarStatusFilter('all')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    calendarStatusFilter === 'all'
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  All (12)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarStatusFilter('active')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    calendarStatusFilter === 'active'
-                      ? 'bg-cyan-500 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  Active Cycles ({monthCounts.active})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarStatusFilter('pending')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
-                    calendarStatusFilter === 'pending'
-                      ? 'bg-rose-500 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  {monthCounts.unpaid + monthCounts.partial > 0 && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
-                  )}
-                  <span>Pending Dues ({monthCounts.unpaid + monthCounts.partial})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarStatusFilter('settled')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    calendarStatusFilter === 'settled'
-                      ? 'bg-emerald-500 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  Settled ({monthCounts.settled})
-                </button>
-              </div>
-
-              {/* Status Guide Legend */}
-              <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" /> Settled
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" /> Partial
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" /> Overdue
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full border border-dashed border-slate-400 bg-slate-300/40" /> Pre-Active
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400" /> Upcoming
-                </span>
-              </div>
-            </div>
-
-          {/* ─── Mode A: Bento Card Grid View ─── */}
-          {calendarViewMode === 'grid' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {filteredMonths.map((m) => {
-                const isPaid = m.status === 'PAID';
-                const isPartial = m.status === 'PARTIAL';
-                const isUnpaid = m.status === 'UNPAID';
-                const isWaived = m.status === 'WAIVED';
-                const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
-                const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
-
-                // Pre-Activation Inactive Card (e.g. months before client joined)
-                if (isNotActive) {
-                  return (
-                    <div
-                      key={m.month}
-                      className="p-3.5 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-100/40 dark:bg-white/[0.015] flex flex-col justify-between min-h-[155px] opacity-75 hover:opacity-100 transition-all group"
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-black text-slate-500 dark:text-slate-400">
-                          {m.monthName.slice(0, 3)}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-200/70 dark:bg-white/10 text-slate-500 dark:text-slate-400">
-                          Not Active
-                        </span>
-                      </div>
-
-                      <div className="py-2 text-center">
-                        <CalendarX2 className="w-5 h-5 text-slate-400/60 mx-auto mb-1 group-hover:scale-110 transition-transform" />
-                        <span className="text-xs font-bold text-slate-600 dark:text-slate-400 block">
-                          Pre-Activation
-                        </span>
-                        <p className="text-[10px] text-slate-400 mt-0.5 leading-tight">
-                          Joined in {activationMonthName} {activationYear}
-                        </p>
-                      </div>
-
-                      <div className="mt-2 pt-1.5 border-t border-slate-200/50 dark:border-white/5 text-[10px] text-slate-400 text-center font-medium">
-                        Inactive Period
-                      </div>
-                    </div>
-                  );
-                }
-
-                // Future / Upcoming Card (months in the future)
-                if (isUpcoming) {
-                  return (
-                    <div
-                      key={m.month}
-                      className="p-3.5 rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.02] dark:bg-cyan-950/[0.1] hover:border-cyan-500/40 flex flex-col justify-between min-h-[155px] transition-all group"
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-black text-slate-800 dark:text-white">
-                          {m.monthName.slice(0, 3)}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
-                          Upcoming
-                        </span>
-                      </div>
-
-                      <div className="py-1 text-center">
-                        <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">
-                          Projected Rate
-                        </span>
-                        <span className="text-xs font-black text-cyan-600 dark:text-cyan-400 block mt-0.5">
-                          <Money amountMinor={client.monthlyAmountMinor} />
-                        </span>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                          Scheduled Cycle
-                        </p>
-                      </div>
-
-                      <div className="mt-2 pt-1.5 border-t border-cyan-500/10 text-[10px] text-cyan-600 dark:text-cyan-400 text-center font-semibold">
-                        Opens 1st {m.monthName.slice(0, 3)}
-                      </div>
-                    </div>
-                  );
-                }
-
-                // Active Month Cards (Paid, Partial, Unpaid/Overdue, Waived)
-                return (
-                  <div
-                    key={m.month}
-                    className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between min-h-[155px] ${
-                      m.isCurrentMonth
-                        ? 'ring-2 ring-cyan-400 ring-offset-2 dark:ring-offset-slate-900 shadow-md shadow-cyan-500/20'
-                        : ''
-                    } ${
-                      isPaid
-                        ? 'bg-emerald-500/5 border-emerald-500/25 hover:border-emerald-500/50'
-                        : isPartial
-                        ? 'bg-amber-500/5 border-amber-500/25 hover:border-amber-500/50 shadow-xs shadow-amber-500/10'
-                        : isUnpaid
-                        ? 'bg-rose-500/5 border-rose-500/30 hover:border-rose-500/60 shadow-xs shadow-rose-500/10'
-                        : isWaived
-                        ? 'bg-purple-500/5 border-purple-500/25'
-                        : 'bg-slate-500/5 border-slate-200/60 dark:border-white/10 opacity-70'
-                    }`}
-                  >
-                    {/* Month Header & Status Pill */}
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-1">
-                        <span className="text-xs font-black text-slate-900 dark:text-[#F8FAFC]">
-                          {m.monthName.slice(0, 3)}
-                        </span>
-                        {m.isCurrentMonth && (
-                          <span className="inline-flex items-center gap-1 text-[8px] font-black px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 uppercase tracking-tight">
-                            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                            NOW
-                          </span>
-                        )}
-                      </div>
-
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${
-                          isPaid
-                            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                            : isPartial
-                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-                            : isUnpaid
-                            ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                            : isWaived
-                            ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400'
-                            : 'bg-slate-500/15 text-slate-400'
-                        }`}
-                      >
-                        {m.statusLabel || m.status}
-                      </span>
-                    </div>
-
-                    {/* Financial Amounts Breakdown */}
-                    <div className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between text-slate-500 dark:text-[#94A3B8]">
-                        <span className="text-[10px]">Billed:</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          <Money amountMinor={m.billedMinor} />
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-slate-500 dark:text-[#94A3B8]">
-                        <span className="text-[10px]">Paid:</span>
-                        <span
-                          className={`font-bold ${
-                            m.paidMinor > 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          <Money amountMinor={m.paidMinor} />
-                        </span>
-                      </div>
-
-                      {/* Confirmed Paid Date */}
-                      {m.paidDate && m.paidMinor > 0 && (
-                        <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-0.5">
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-2.5 h-2.5 text-cyan-500" />
-                            <span>Paid Date:</span>
-                          </span>
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {new Date(m.paidDate).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Wallet Offset */}
-                      {(m.walletUsedMinor ?? 0) > 0 && (
-                        <div className="flex items-center justify-between text-[10px] text-indigo-600 dark:text-indigo-400 pt-0.5">
-                          <span className="flex items-center gap-1">
-                            <Wallet className="w-2.5 h-2.5" />
-                            <span>Wallet Offset:</span>
-                          </span>
-                          <span className="font-bold">
-                            - <Money amountMinor={m.walletUsedMinor} />
-                          </span>
-                        </div>
-                      )}
-
-                      {m.outstandingMinor > 0 && (
-                        <div className="flex items-center justify-between text-rose-500 font-bold pt-1 border-t border-rose-500/20">
-                          <span className="text-[10px]">Due:</span>
-                          <span>
-                            <Money amountMinor={m.outstandingMinor} />
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Contextual Action Button */}
-                    <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-white/5 flex items-center justify-between text-[10px]">
-                      {isUnpaid || isPartial ? (
-                        <button
-                          type="button"
-                          onClick={() => setIsCollectionModalOpen(true)}
-                          className="w-full py-1 text-center font-bold text-rose-600 dark:text-rose-400 hover:text-white hover:bg-rose-500/20 rounded-md transition cursor-pointer"
-                        >
-                          Collect Due →
-                        </button>
-                      ) : isPaid ? (
-                        <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-semibold mx-auto">
-                          <Check className="w-3 h-3 stroke-[2.5]" /> Fully Settled
-                        </span>
-                      ) : isWaived ? (
-                        <span className="text-purple-600 dark:text-purple-400 font-semibold mx-auto">
-                          Waived
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 mx-auto">Active Cycle</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* ─── Mode B: Modern Chronological Financial Timeline Table View ─── */}
-          {calendarViewMode === 'table' && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/10">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-100/80 dark:bg-white/[0.04] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                    <th className="py-3 px-4 font-bold">Month & Cycle</th>
-                    <th className="py-3 px-4 font-bold">Cycle Status</th>
-                    <th className="py-3 px-4 font-bold">Billed Amount</th>
-                    <th className="py-3 px-4 font-bold">Paid / Settled</th>
-                    <th className="py-3 px-4 font-bold">Remaining Due</th>
-                    <th className="py-3 px-4 font-bold">Cycle Context</th>
-                    <th className="py-3 px-4 font-bold text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 dark:divide-white/5">
-                  {filteredMonths.map((m) => {
-                    const isPaid = m.status === 'PAID';
-                    const isPartial = m.status === 'PARTIAL';
-                    const isUnpaid = m.status === 'UNPAID';
-                    const isWaived = m.status === 'WAIVED';
-                    const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
-                    const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
-
-                    return (
-                      <tr
-                        key={m.month}
-                        className={`hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition ${
-                          m.isCurrentMonth ? 'bg-cyan-500/[0.04]' : ''
-                        }`}
-                      >
-                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                          <div className="flex items-center gap-2">
-                            <span>{m.monthName} {selectedYear}</span>
-                            {m.isCurrentMonth && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-cyan-500/20 text-cyan-600 dark:text-cyan-400">
-                                Current
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
-                              isPaid
-                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                : isPartial
-                                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-                                : isUnpaid
-                                ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                                : isWaived
-                                ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400'
-                                : isNotActive
-                                ? 'bg-slate-200/70 dark:bg-white/10 text-slate-400'
-                                : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
-                            }`}
-                          >
-                            {isNotActive ? 'Not Active' : isUpcoming ? 'Upcoming' : m.statusLabel || m.status}
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
-                          {isNotActive ? '—' : isUpcoming ? <span className="text-slate-400">Projected <Money amountMinor={client.monthlyAmountMinor} /></span> : <Money amountMinor={m.billedMinor} />}
-                        </td>
-
-                        <td className="py-3 px-4 font-bold">
-                          {isNotActive ? (
-                            '—'
-                          ) : m.paidMinor > 0 ? (
-                            <div>
-                              <span className="text-emerald-600 dark:text-emerald-400">
-                                <Money amountMinor={m.paidMinor} />
-                              </span>
-                              {m.paidDate && (
-                                <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 whitespace-nowrap">
-                                  <Clock className="w-2.5 h-2.5 text-cyan-500" />
-                                  <span>Paid: {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                                </div>
-                              )}
-                              {(m.walletUsedMinor ?? 0) > 0 && (
-                                <div className="text-[10px] font-medium text-indigo-500 mt-0.5 whitespace-nowrap">
-                                  Wallet: - <Money amountMinor={m.walletUsedMinor} />
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">₹0.00</span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 font-bold">
-                          {isNotActive || isUpcoming ? '—' : m.outstandingMinor > 0 ? (
-                            <span className="text-rose-500">
-                              <Money amountMinor={m.outstandingMinor} />
-                            </span>
-                          ) : (
-                            <span className="text-emerald-500">₹0.00</span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
-                          {isNotActive ? (
-                            <span>Joined in {activationMonthName} {activationYear} (Pre-activation)</span>
-                          ) : isUpcoming ? (
-                            <span>Next cycle opens 1st {m.monthName}</span>
-                          ) : isPaid ? (
-                            <div>
-                              <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                                <Check className="w-3.5 h-3.5 stroke-[2.5]" /> Fully Settled
-                              </span>
-                              {m.paidDate && (
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                                  Confirmed {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                  {m.collectedBy ? ` • ${m.collectedBy}` : ''}
-                                </span>
-                              )}
-                            </div>
-                          ) : isPartial ? (
-                            <div>
-                              <span className="text-amber-500 font-medium">Partially collected</span>
-                              {m.paidDate && (
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                                  Paid {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                </span>
-                              )}
-                              <span className="text-[10px] text-rose-500 font-medium block">
-                                Remaining rolls over as due
-                              </span>
-                            </div>
-                          ) : isUnpaid ? (
-                            <span className="text-rose-500 font-medium">Collection pending</span>
-                          ) : (
-                            <span>Active cycle</span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 text-right">
-                          {isUnpaid || isPartial ? (
-                            <button
-                              type="button"
-                              onClick={() => setIsCollectionModalOpen(true)}
-                              className="px-3 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white font-bold transition cursor-pointer"
-                            >
-                              Collect Due
-                            </button>
-                          ) : isPaid ? (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
-                              <Check className="w-3 h-3 stroke-[2.5]" />
-                              <span>Settled</span>
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Yearly Financial Health Summary Ribbon */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-200/80 dark:border-white/10 text-xs">
-            <div className="flex flex-col justify-between p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03]">
-              <span className="text-slate-500 font-semibold text-[11px]">Year Total Billed</span>
-              <span className="text-base font-black text-slate-900 dark:text-white mt-1">
-                <Money amountMinor={calendarGrid.yearSummary.totalBilledMinor} />
-              </span>
-            </div>
-
-            <div className="flex flex-col justify-between p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
-              <span className="text-slate-500 font-semibold text-[11px]">Year Total Paid</span>
-              <span className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                <Money amountMinor={calendarGrid.yearSummary.totalPaidMinor} />
-              </span>
-            </div>
-
-            <div className="flex flex-col justify-between p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 col-span-2 sm:col-span-1">
-              <span className="text-slate-500 font-semibold text-[11px]">Collection Health</span>
-              <div className="flex items-center justify-between mt-1">
-                <span className="text-base font-black text-cyan-600 dark:text-cyan-400">
-                  {calendarGrid.yearSummary.collectionRatePercent ??
-                    (calendarGrid.yearSummary.totalBilledMinor > 0
-                      ? Math.round(
-                          (calendarGrid.yearSummary.totalPaidMinor /
-                            calendarGrid.yearSummary.totalBilledMinor) *
-                            100
-                        )
-                      : 100)}%
-                </span>
-                <span className="text-[10px] text-cyan-600/80 font-bold">Settled</span>
-              </div>
-            </div>
-
-            <div className="flex flex-col justify-between p-3 rounded-2xl bg-purple-500/10 border border-purple-500/20">
-              <span className="text-slate-500 font-semibold text-[11px]">Year Waived</span>
-              <span className="text-base font-black text-purple-600 dark:text-purple-400 mt-1">
-                <Money amountMinor={calendarGrid.yearSummary.totalWaivedMinor} />
-              </span>
-            </div>
-
-            <div className="flex flex-col justify-between p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 col-span-2 sm:col-span-1">
-              <span className="text-slate-500 font-semibold text-[11px]">Year Pending Dues</span>
-              <span className="text-base font-black text-rose-600 dark:text-rose-400 mt-1">
-                <Money amountMinor={calendarGrid.yearSummary.totalOutstandingMinor} />
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ─── Row 3: Bento Grid of Profile Details & Hardware Routing ─── */}
+                {/* ─── Row 2: Bento Grid of Profile Details & Hardware Routing ─── */}
+{/* ─── Row 2: Bento Grid of Profile Details & Hardware Routing ─── */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Bento Card: Personal & Account Profile */}
           <div className="rounded-3xl glass-panel p-6 space-y-4">
@@ -1834,16 +1282,17 @@ export default function ClientProfileDashboardPage({
           </div>
         </div>
 
-        {/* ─── Row 4: Detailed Transaction History & Ledger Tabs ─── */}
-        <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
-          {/* Tab Selector */}
-          <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10">
+        {/* ─── Row 3: Options Tab Navigation Bar & Detailed Views ─── */}
+        <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-5">
+          {/* Options Tab Selector (Horizontal Swipe/Scrollable on mobile) */}
+          <div className="flex items-center gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10 overflow-x-auto no-scrollbar scroll-smooth">
             <button
+              type="button"
               onClick={() => setActiveTab('calendar')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'calendar'
-                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
@@ -1851,11 +1300,12 @@ export default function ClientProfileDashboardPage({
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('payments')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'payments'
-                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
@@ -1863,11 +1313,12 @@ export default function ClientProfileDashboardPage({
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('wallet')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'wallet'
-                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Wallet className="w-3.5 h-3.5" />
@@ -1875,11 +1326,12 @@ export default function ClientProfileDashboardPage({
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('ledger')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'ledger'
-                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -1887,17 +1339,684 @@ export default function ClientProfileDashboardPage({
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('remarks')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'remarks'
-                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <History className="w-3.5 h-3.5" />
               <span>Staff Remarks ({client.remarks?.length || 0})</span>
             </button>
           </div>
+
+          {/* TAB CONTENT: 12-MONTH CALENDAR GRID */}
+          {activeTab === 'calendar' && (
+            <div className="space-y-5">
+              {/* Header Controls: Title, Year Stepper, Scope (Focus vs All), View Switcher */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC] flex items-center gap-2">
+                      <span>Monthly Subscription & Paid History</span>
+                      <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25">
+                        {selectedYear} Ledger
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                      Cycle-by-cycle billing, payments collected, and ledger settlement status
+                    </p>
+                  </div>
+                </div>
+
+                {/* Controls Bar: Year Stepper, Focus Scope, Grid/Table */}
+                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                  {/* Focus vs All 12 Months Scope Switcher */}
+                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setCalendarScope('focus')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        calendarScope === 'focus'
+                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                      title="Show Previous, Current, Next, and Overdue cycles"
+                    >
+                      <span>Focus (Recent & Due)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarScope('all')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        calendarScope === 'all'
+                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>All 12 Months</span>
+                    </button>
+                  </div>
+
+                  {/* Year Navigation Stepper */}
+                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={handlePrevYear}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Previous Year"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
+                      className="px-2.5 py-1 bg-transparent text-xs font-black text-slate-900 dark:text-white focus:outline-none cursor-pointer text-center"
+                    >
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr} className="dark:bg-slate-900">
+                          Year {yr}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleNextYear}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Next Year"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* View Switcher: Grid vs Table */}
+                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setCalendarViewMode('grid')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        calendarViewMode === 'grid'
+                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>Grid</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarViewMode('table')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        calendarViewMode === 'table'
+                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Table className="w-3.5 h-3.5" />
+                      <span>Timeline</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Filter Pills & Status Legend */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarStatusFilter('all')}
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                      calendarStatusFilter === 'all'
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    All ({displayedMonths.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarStatusFilter('active')}
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                      calendarStatusFilter === 'active'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    Active Cycles ({monthCounts.active})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarStatusFilter('pending')}
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                      calendarStatusFilter === 'pending'
+                        ? 'bg-rose-500 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {monthCounts.unpaid + monthCounts.partial > 0 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                    )}
+                    <span>Pending Dues ({monthCounts.unpaid + monthCounts.partial})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarStatusFilter('settled')}
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                      calendarStatusFilter === 'settled'
+                        ? 'bg-emerald-500 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    Settled ({monthCounts.settled})
+                  </button>
+                </div>
+
+                {/* Status Guide Legend */}
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" /> Settled
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" /> Partial
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" /> Overdue
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full border border-dashed border-slate-400 bg-slate-300/40" /> Pre-Active
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-cyan-400" /> Upcoming
+                  </span>
+                </div>
+              </div>
+
+              {/* ─── Mode A: Bento Card Grid View ─── */}
+              {calendarViewMode === 'grid' && (
+                <div className="space-y-4">
+                  <div
+                    className={
+                      calendarScope === 'focus'
+                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4'
+                        : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-4'
+                    }
+                  >
+                    {filteredMonths.map((m) => {
+                      const isPaid = m.status === 'PAID';
+                      const isPartial = m.status === 'PARTIAL';
+                      const isUnpaid = m.status === 'UNPAID';
+                      const isWaived = m.status === 'WAIVED';
+                      const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
+                      const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
+                      const isCurrent = m.isCurrentMonth || (selectedYear === currentSystemYear && m.month === currentMonthNum);
+                      const isPrev = selectedYear === currentSystemYear && m.month === currentMonthNum - 1;
+
+                      // Pre-Activation Inactive Card (e.g. months before client joined)
+                      if (isNotActive) {
+                        return (
+                          <div
+                            key={m.month}
+                            className="p-3.5 sm:p-4 rounded-2xl border border-dashed border-slate-200/80 dark:border-white/10 bg-slate-100/40 dark:bg-white/[0.015] flex flex-col justify-between min-h-[145px] opacity-75 hover:opacity-100 transition-all group"
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs sm:text-sm font-black text-slate-700 dark:text-slate-300 truncate">
+                                  {m.monthName}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-medium">
+                                  {selectedYear}
+                                </span>
+                              </div>
+                              <span className="shrink-0 px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-200/70 dark:bg-white/10 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                Pre-Active
+                              </span>
+                            </div>
+
+                            <div className="py-2 text-center">
+                              <CalendarX2 className="w-5 h-5 text-slate-400/60 mx-auto mb-1 group-hover:scale-110 transition-transform" />
+                              <span className="text-xs font-bold text-slate-600 dark:text-slate-400 block truncate">
+                                Pre-Activation Period
+                              </span>
+                              <p className="text-[10px] text-slate-400 mt-0.5 leading-tight truncate">
+                                Joined in {activationMonthName} {activationYear}
+                              </p>
+                            </div>
+
+                            <div className="mt-2 pt-1.5 border-t border-slate-200/50 dark:border-white/5 text-[10px] text-slate-400 text-center font-medium">
+                              Inactive Period
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Future / Upcoming Card (months in the future)
+                      if (isUpcoming) {
+                        return (
+                          <div
+                            key={m.month}
+                            className="p-3.5 sm:p-4 rounded-2xl border border-cyan-500/25 bg-cyan-500/[0.03] dark:bg-cyan-950/[0.15] hover:border-cyan-500/50 flex flex-col justify-between min-h-[160px] transition-all group"
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
+                                  {m.monthName}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-medium">
+                                  {selectedYear}
+                                </span>
+                              </div>
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25 whitespace-nowrap">
+                                Upcoming Cycle
+                              </span>
+                            </div>
+
+                            <div className="py-2 space-y-1">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Projected Rate</span>
+                                <span className="font-bold text-slate-900 dark:text-white">
+                                  <Money amountMinor={client.monthlyAmountMinor} />
+                                </span>
+                              </div>
+                              {client.walletBalanceMinor > 0 && (
+                                <div className="flex items-center justify-between text-[10px] text-indigo-500 font-medium">
+                                  <span>Stored Wallet Offset:</span>
+                                  <span className="font-bold">- <Money amountMinor={Math.min(client.walletBalanceMinor, client.monthlyAmountMinor)} /></span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="mt-2 pt-2 border-t border-cyan-500/15 flex items-center justify-center">
+                              <span className="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                <span>Opens 1st {m.monthName.slice(0, 3)}</span>
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Active Month Cards (Paid, Partial, Unpaid/Overdue, Waived)
+                      return (
+                        <div
+                          key={m.month}
+                          className={`p-4 rounded-2xl border transition-all flex flex-col justify-between min-h-[175px] ${
+                            isCurrent
+                              ? 'ring-2 ring-cyan-400/80 border-cyan-500 bg-gradient-to-br from-cyan-500/[0.08] via-slate-900/40 to-slate-900/60 shadow-lg shadow-cyan-500/15'
+                              : isUnpaid
+                              ? 'bg-rose-500/5 border-rose-500/30 hover:border-rose-500/60 shadow-xs shadow-rose-500/10'
+                              : isPartial
+                              ? 'bg-amber-500/5 border-amber-500/30 hover:border-amber-500/60'
+                              : isPaid
+                              ? 'bg-emerald-500/5 border-emerald-500/25 hover:border-emerald-500/50'
+                              : isWaived
+                              ? 'bg-purple-500/5 border-purple-500/25'
+                              : 'bg-slate-500/5 border-slate-200/60 dark:border-white/10'
+                          }`}
+                        >
+                          {/* Month Header & Status Badge */}
+                          <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-sm font-black text-slate-900 dark:text-[#F8FAFC] truncate">
+                                {m.monthName}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-medium">
+                                {selectedYear}
+                              </span>
+                              {isCurrent && (
+                                <span className="inline-flex items-center gap-1 text-[9px] font-black px-2 py-0.5 rounded-full bg-cyan-500 text-slate-950 uppercase tracking-tight shrink-0 shadow-xs">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-slate-950 animate-ping" />
+                                  Current
+                                </span>
+                              )}
+                              {isPrev && !isCurrent && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300 uppercase tracking-tight shrink-0">
+                                  Previous
+                                </span>
+                              )}
+                            </div>
+
+                            <span
+                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${
+                                isPaid
+                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                  : isPartial
+                                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                  : isUnpaid
+                                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 animate-pulse'
+                                  : isWaived
+                                  ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400'
+                                  : 'bg-slate-500/15 text-slate-400'
+                              }`}
+                            >
+                              {m.statusLabel || m.status}
+                            </span>
+                          </div>
+
+                          {/* Financial Amounts Breakdown */}
+                          <div className="space-y-1.5 text-xs py-1">
+                            <div className="flex items-center justify-between text-slate-500 dark:text-[#94A3B8]">
+                              <span className="text-[11px]">Billed:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                <Money amountMinor={m.billedMinor} />
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-slate-500 dark:text-[#94A3B8]">
+                              <span className="text-[11px]">Paid:</span>
+                              <span
+                                className={`font-bold ${
+                                  m.paidMinor > 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                <Money amountMinor={m.paidMinor} />
+                              </span>
+                            </div>
+
+                            {m.paidDate && m.paidMinor > 0 && (
+                              <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-2.5 h-2.5 text-cyan-500" />
+                                  <span>Paid Date:</span>
+                                </span>
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
+                                  {new Date(m.paidDate).toLocaleDateString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}
+                                </span>
+                              </div>
+                            )}
+
+                            {(m.walletUsedMinor ?? 0) > 0 && (
+                              <div className="flex items-center justify-between text-[10px] text-indigo-500">
+                                <span className="flex items-center gap-1">
+                                  <Wallet className="w-2.5 h-2.5" />
+                                  <span>Wallet Offset:</span>
+                                </span>
+                                <span className="font-bold">
+                                  - <Money amountMinor={m.walletUsedMinor} />
+                                </span>
+                              </div>
+                            )}
+
+                            {m.outstandingMinor > 0 && (
+                              <div className="flex items-center justify-between text-rose-500 font-bold pt-1 border-t border-rose-500/20">
+                                <span className="text-[11px]">Remaining Due:</span>
+                                <span className="text-sm font-black">
+                                  <Money amountMinor={m.outstandingMinor} />
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Contextual Action Button */}
+                          <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-white/5">
+                            {isUnpaid || isPartial ? (
+                              <button
+                                type="button"
+                                onClick={() => setIsCollectionModalOpen(true)}
+                                className="w-full py-2 px-3 rounded-xl font-black text-xs bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-md shadow-emerald-500/20 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <CreditCard className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>Collect Due (<Money amountMinor={m.outstandingMinor} />) →</span>
+                              </button>
+                            ) : isPaid ? (
+                              <div className="w-full py-1.5 px-3 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center justify-center gap-1.5 border border-emerald-500/20">
+                                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>Fully Settled</span>
+                              </div>
+                            ) : isWaived ? (
+                              <div className="w-full py-1.5 px-3 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 font-bold text-xs flex items-center justify-center gap-1.5 border border-purple-500/20">
+                                <span>Due Waived</span>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 text-xs text-center block py-1 font-medium">Active Cycle</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Expand / Collapse Toggle Button */}
+                  <div className="pt-2">
+                    {calendarScope === 'focus' ? (
+                      <button
+                        type="button"
+                        onClick={() => setCalendarScope('all')}
+                        className="w-full py-3 px-4 rounded-2xl border border-dashed border-slate-300 dark:border-white/15 hover:border-cyan-400 dark:hover:border-cyan-400 bg-slate-100/50 hover:bg-cyan-500/5 dark:bg-white/[0.02] text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                      >
+                        <span>Show All 12 Months ({hiddenMonthsCount} other cycles in {selectedYear})</span>
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setCalendarScope('focus')}
+                        className="w-full py-3 px-4 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/15 text-xs font-bold text-cyan-700 dark:text-cyan-300 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <span>Collapse to Recent Focus (Previous / Current / Next)</span>
+                        <ChevronUp className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ─── Mode B: Modern Chronological Financial Timeline Table View ─── */}
+              {calendarViewMode === 'table' && (
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/10">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-100/80 dark:bg-white/[0.04] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
+                        <th className="py-3 px-4 font-bold">Month & Cycle</th>
+                        <th className="py-3 px-4 font-bold">Cycle Status</th>
+                        <th className="py-3 px-4 font-bold">Billed Amount</th>
+                        <th className="py-3 px-4 font-bold">Paid / Settled</th>
+                        <th className="py-3 px-4 font-bold">Remaining Due</th>
+                        <th className="py-3 px-4 font-bold">Cycle Context</th>
+                        <th className="py-3 px-4 font-bold text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/60 dark:divide-white/5">
+                      {filteredMonths.map((m) => {
+                        const isPaid = m.status === 'PAID';
+                        const isPartial = m.status === 'PARTIAL';
+                        const isUnpaid = m.status === 'UNPAID';
+                        const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
+                        const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
+
+                        return (
+                          <tr
+                            key={m.month}
+                            className={`hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition ${
+                              m.isCurrentMonth ? 'bg-cyan-500/[0.05] font-bold' : ''
+                            }`}
+                          >
+                            <td className="py-3 px-4 font-bold">
+                              <span className="text-slate-900 dark:text-white">{m.monthName}</span>
+                              {m.isCurrentMonth && (
+                                <span className="ml-2 text-[9px] px-1.5 py-0.5 rounded-full bg-cyan-500 text-slate-950 uppercase font-black">
+                                  Current
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                                  isPaid
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : isPartial
+                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                    : isUnpaid
+                                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                    : isNotActive
+                                    ? 'bg-slate-200 dark:bg-white/10 text-slate-400'
+                                    : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                                }`}
+                              >
+                                {m.statusLabel || m.status}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                              {isNotActive ? '—' : <Money amountMinor={m.billedMinor} />}
+                            </td>
+
+                            <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                              {m.paidMinor > 0 ? (
+                                <div>
+                                  <span className="text-emerald-600 dark:text-emerald-400">
+                                    <Money amountMinor={m.paidMinor} />
+                                  </span>
+                                  {m.paidDate && (
+                                    <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 whitespace-nowrap">
+                                      <Clock className="w-2.5 h-2.5 text-cyan-500" />
+                                      <span>Paid: {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                                    </div>
+                                  )}
+                                  {(m.walletUsedMinor ?? 0) > 0 && (
+                                    <div className="text-[10px] font-medium text-indigo-500 mt-0.5 whitespace-nowrap">
+                                      Wallet: - <Money amountMinor={m.walletUsedMinor} />
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">₹0.00</span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4 font-bold">
+                              {isNotActive || isUpcoming ? '—' : m.outstandingMinor > 0 ? (
+                                <span className="text-rose-500">
+                                  <Money amountMinor={m.outstandingMinor} />
+                                </span>
+                              ) : (
+                                <span className="text-emerald-500">₹0.00</span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
+                              {isNotActive ? (
+                                <span>Joined in {activationMonthName} {activationYear} (Pre-activation)</span>
+                              ) : isUpcoming ? (
+                                <span>Next cycle opens 1st {m.monthName}</span>
+                              ) : isPaid ? (
+                                <div>
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                                    <Check className="w-3.5 h-3.5 stroke-[2.5]" /> Fully Settled
+                                  </span>
+                                  {m.paidDate && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                                      Confirmed {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                      {m.collectedBy ? ` • ${m.collectedBy}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : isPartial ? (
+                                <div>
+                                  <span className="text-amber-500 font-medium">Partially collected</span>
+                                  {m.paidDate && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                                      Paid {new Date(m.paidDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] text-rose-500 font-medium block">
+                                    Remaining rolls over as due
+                                  </span>
+                                </div>
+                              ) : isUnpaid ? (
+                                <span className="text-rose-500 font-medium">Collection pending</span>
+                              ) : (
+                                <span>Active cycle</span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4 text-right">
+                              {isUnpaid || isPartial ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setIsCollectionModalOpen(true)}
+                                  className="px-3 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white font-bold transition cursor-pointer"
+                                >
+                                  Collect Due
+                                </button>
+                              ) : isPaid ? (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
+                                  <Check className="w-3 h-3 stroke-[2.5]" />
+                                  <span>Settled</span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Yearly Financial Health Summary Ribbon */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-200/80 dark:border-white/10 text-xs">
+                <div className="flex flex-col justify-between p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03]">
+                  <span className="text-slate-500 font-semibold text-[11px]">Year Total Billed</span>
+                  <span className="text-base font-black text-slate-900 dark:text-white mt-1">
+                    <Money amountMinor={calendarGrid.yearSummary.totalBilledMinor} />
+                  </span>
+                </div>
+
+                <div className="flex flex-col justify-between p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                  <span className="text-slate-500 font-semibold text-[11px]">Year Total Paid</span>
+                  <span className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-1">
+                    <Money amountMinor={calendarGrid.yearSummary.totalPaidMinor} />
+                  </span>
+                </div>
+
+                <div className="flex flex-col justify-between p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 col-span-2 sm:col-span-1">
+                  <span className="text-slate-500 font-semibold text-[11px]">Collection Health</span>
+                  <div className="flex items-center justify-between mt-1">
+                    <span className="text-base font-black text-cyan-600 dark:text-cyan-400">
+                      {calendarGrid.yearSummary.collectionRatePercent ??
+                        (calendarGrid.yearSummary.totalBilledMinor > 0
+                          ? Math.round(
+                              (calendarGrid.yearSummary.totalPaidMinor /
+                                calendarGrid.yearSummary.totalBilledMinor) *
+                                100
+                            )
+                          : 100)}%
+                    </span>
+                    <span className="text-[10px] text-cyan-600/80 font-bold">Settled</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between p-3 rounded-2xl bg-purple-500/10 border border-purple-500/20">
+                  <span className="text-slate-500 font-semibold text-[11px]">Year Waived</span>
+                  <span className="text-base font-black text-purple-600 dark:text-purple-400 mt-1">
+                    <Money amountMinor={calendarGrid.yearSummary.totalWaivedMinor} />
+                  </span>
+                </div>
+
+                <div className="flex flex-col justify-between p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 col-span-2 sm:col-span-1">
+                  <span className="text-slate-500 font-semibold text-[11px]">Year Pending Dues</span>
+                  <span className="text-base font-black text-rose-600 dark:text-rose-400 mt-1">
+                    <Money amountMinor={calendarGrid.yearSummary.totalOutstandingMinor} />
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
 
           {/* TAB CONTENT: PAYMENTS */}
           {activeTab === 'payments' && (
