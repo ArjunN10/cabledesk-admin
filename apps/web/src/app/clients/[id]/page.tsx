@@ -987,7 +987,7 @@ export default function ClientProfileDashboardPage({
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
-              <span>Payments & Receipts ({recentPayments.length})</span>
+              <span>Receipts ({recentPayments.length})</span>
             </button>
 
             <button
@@ -1000,7 +1000,7 @@ export default function ClientProfileDashboardPage({
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>Client Info & Hardware</span>
+              <span>Client Info</span>
             </button>
 
             <button
@@ -1013,7 +1013,7 @@ export default function ClientProfileDashboardPage({
               }`}
             >
               <Wallet className="w-3.5 h-3.5" />
-              <span>Advance Wallet ({recentWalletTransactions.length})</span>
+              <span>Wallet ({recentWalletTransactions.length})</span>
             </button>
 
             <button
@@ -1026,7 +1026,7 @@ export default function ClientProfileDashboardPage({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Accounting Ledger ({recentLedgerEntries.length})</span>
+              <span>Ledger ({recentLedgerEntries.length})</span>
             </button>
 
             <button
@@ -1039,131 +1039,135 @@ export default function ClientProfileDashboardPage({
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              <span>Staff Remarks ({client.remarks?.length || 0})</span>
+              <span>Remarks ({client.remarks?.length || 0})</span>
             </button>
           </div>
 
           {/* TAB CONTENT: 12-MONTH CALENDAR GRID */}
           {activeTab === 'calendar' && (
             <div className="space-y-5">
-              {/* Header Controls: Title, Year Stepper, Scope (Focus vs All), View Switcher */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
-                    <Calendar className="w-5 h-5" />
+              {/* ─── Compact Header: Title + Year Stepper in 1 Row ─── */}
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                    <Calendar className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC] flex items-center gap-2">
-                      <span>Monthly Subscription & Paid History</span>
-                      <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25">
-                        {selectedYear} Ledger
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        Billing Ledger
+                      </h2>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25 shrink-0">
+                        {selectedYear}
                       </span>
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                      Cycle-by-cycle billing, payments collected, and ledger settlement status
+                    </div>
+                    <p className="text-[10px] sm:text-xs text-slate-500 dark:text-[#94A3B8] hidden sm:block truncate">
+                      Monthly cycle dues, collections & paid records
                     </p>
                   </div>
                 </div>
 
-                {/* Controls Bar: Year Stepper, Focus Scope, Grid/Table */}
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                  {/* Focus vs All 12 Months Scope Switcher */}
-                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
-                    <button
-                      type="button"
-                      onClick={() => setCalendarScope('focus')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        calendarScope === 'focus'
-                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                      title="Show Previous, Current, Next, and Overdue cycles"
-                    >
-                      <span>Focus (Recent & Due)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCalendarScope('all')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        calendarScope === 'all'
-                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <span>All 12 Months</span>
-                    </button>
-                  </div>
-
-                  {/* Year Navigation Stepper */}
-                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
-                    <button
-                      type="button"
-                      onClick={handlePrevYear}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                      title="Previous Year"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <select
-                      value={selectedYear}
-                      onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
-                      className="px-2.5 py-1 bg-transparent text-xs font-black text-slate-900 dark:text-white focus:outline-none cursor-pointer text-center"
-                    >
-                      {availableYears.map((yr) => (
-                        <option key={yr} value={yr} className="dark:bg-slate-900">
-                          Year {yr}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={handleNextYear}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                      title="Next Year"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* View Switcher: Grid vs Table */}
-                  <div className="flex items-center bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-white/15 rounded-xl p-0.5 shadow-xs">
-                    <button
-                      type="button"
-                      onClick={() => setCalendarViewMode('grid')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        calendarViewMode === 'grid'
-                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5" />
-                      <span>Grid</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCalendarViewMode('table')}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                        calendarViewMode === 'table'
-                          ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Table className="w-3.5 h-3.5" />
-                      <span>Timeline</span>
-                    </button>
-                  </div>
+                {/* Year Navigation Stepper (Integrated in Header Right) */}
+                <div className="flex items-center bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 rounded-xl p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handlePrevYear}
+                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    title="Previous Year"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
+                    className="px-1.5 py-0.5 bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer text-center font-mono"
+                  >
+                    {availableYears.map((yr) => (
+                      <option key={yr} value={yr} className="dark:bg-slate-900">
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleNextYear}
+                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    title="Next Year"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
 
-              {/* Quick Filter Pills & Status Legend */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
+              {/* ─── Unified Controls Bar: Scope Switcher + View Mode in 1 Row (Zero Line Breaks) ─── */}
+              <div className="flex items-center justify-between gap-2">
+                {/* Focus vs All 12 Months Scope Switcher (Zero Wrapping) */}
+                <div className="inline-flex items-center bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 rounded-xl p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarScope('focus')}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                      calendarScope === 'focus'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Show Previous, Current, Next, and Overdue cycles"
+                  >
+                    <span>Focus View</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarScope('all')}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                      calendarScope === 'all'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>All 12 Months</span>
+                  </button>
+                </div>
+
+                {/* View Switcher: Grid vs Timeline Table */}
+                <div className="inline-flex items-center bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 rounded-xl p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarViewMode('grid')}
+                    className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                      calendarViewMode === 'grid'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Card Grid View"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarViewMode('table')}
+                    className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                      calendarViewMode === 'table'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Timeline Table View"
+                  >
+                    <Table className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Timeline</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* ─── Quick Filter Pills & Status Legend (1 Tidy Swipe Row) ─── */}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth py-0.5">
                   <button
                     type="button"
                     onClick={() => setCalendarStatusFilter('all')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                       calendarStatusFilter === 'all'
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs font-black'
                         : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
                     }`}
                   >
@@ -1171,21 +1175,12 @@ export default function ClientProfileDashboardPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCalendarStatusFilter('active')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                      calendarStatusFilter === 'active'
-                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
-                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
-                    }`}
-                  >
-                    Active Cycles ({monthCounts.active})
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setCalendarStatusFilter('pending')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                       calendarStatusFilter === 'pending'
-                        ? 'bg-rose-500 text-white shadow-xs'
+                        ? 'bg-rose-500 text-white shadow-xs font-black'
+                        : monthCounts.unpaid + monthCounts.partial > 0
+                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25'
                         : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
                     }`}
                   >
@@ -1196,10 +1191,21 @@ export default function ClientProfileDashboardPage({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setCalendarStatusFilter('active')}
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                      calendarStatusFilter === 'active'
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs font-black'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    Active ({monthCounts.active})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setCalendarStatusFilter('settled')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                       calendarStatusFilter === 'settled'
-                        ? 'bg-emerald-500 text-white shadow-xs'
+                        ? 'bg-emerald-500 text-white shadow-xs font-black'
                         : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10'
                     }`}
                   >
@@ -1207,21 +1213,21 @@ export default function ClientProfileDashboardPage({
                   </button>
                 </div>
 
-                {/* Status Guide Legend */}
-                <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="flex items-center gap-1">
+                {/* Status Guide Legend (Compact Single Row) */}
+                <div className="flex items-center gap-2.5 text-[10px] text-slate-500 dark:text-slate-400 overflow-x-auto no-scrollbar py-0.5 whitespace-nowrap">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full bg-emerald-500" /> Settled
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full bg-amber-500" /> Partial
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full bg-rose-500" /> Overdue
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full border border-dashed border-slate-400 bg-slate-300/40" /> Pre-Active
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full bg-cyan-400" /> Upcoming
                   </span>
                 </div>
