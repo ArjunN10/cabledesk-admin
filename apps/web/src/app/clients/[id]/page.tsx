@@ -256,7 +256,7 @@ export default function ClientProfileDashboardPage({
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [activeTab, setActiveTab] = useState<'calendar' | 'payments' | 'wallet' | 'ledger' | 'remarks'>('calendar');
+  const [activeTab, setActiveTab] = useState<'calendar' | 'payments' | 'profile' | 'wallet' | 'ledger' | 'remarks'>('calendar');
   const [calendarViewMode, setCalendarViewMode] = useState<'grid' | 'table'>('grid');
   const [calendarStatusFilter, setCalendarStatusFilter] = useState<'all' | 'active' | 'pending' | 'settled'>('all');
   const [calendarScope, setCalendarScope] = useState<'focus' | 'all'>('focus');
@@ -653,60 +653,27 @@ export default function ClientProfileDashboardPage({
   return (
     <AppShell>
       <div className="max-w-[1550px] mx-auto space-y-6 pb-20">
-        {/* ─── Top Breadcrumb & Controls ─── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-[#94A3B8]">
-              <Link href="/clients" className="hover:text-cyan-500 transition flex items-center gap-1">
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Client Management</span>
-              </Link>
-              <span>/</span>
-              <span className="text-cyan-600 dark:text-cyan-400 font-bold">
-                {client.name} ({client.clientCode})
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-[#F8FAFC]">
-                {client.name}
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
-                {client.clientCode}
-              </span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  client.status === ClientStatus.ACTIVE
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
-                    : isClientSuspended(client.status)
-                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25'
-                    : 'bg-rose-500/15 text-rose-500 border border-rose-500/25'
-                }`}
-              >
-                {client.status}
-              </span>
-              {client.collectionType === 'ONLINE' ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
-                  <Globe className="w-3 h-3 text-purple-500" />
-                  <span>Online Collection</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
-                  <UserCheck className="w-3 h-3 text-emerald-500" />
-                  <span>Agent Collection ({agentName})</span>
-                </span>
-              )}
-            </div>
-          </div>
+        {/* ─── Top Breadcrumb & Quick Utilities Row ─── */}
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/clients"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-cyan-600 dark:text-[#94A3B8] dark:hover:text-cyan-400 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Client Management</span>
+          </Link>
 
-          {/* Quick Header Actions */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Quick Header Utility Icons */}
+          <div className="flex items-center gap-2">
             <Tooltip content="Refresh profile & transactions">
               <button
+                type="button"
                 onClick={() => void fetchClient360(selectedYear, false)}
                 disabled={isRefreshing}
-                className="p-2 sm:p-2.5 rounded-full glass-pill text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer"
+                className="p-2 rounded-full glass-pill text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer"
+                aria-label="Refresh"
               >
-                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
               </button>
             </Tooltip>
 
@@ -714,58 +681,118 @@ export default function ClientProfileDashboardPage({
               <Tooltip content="Edit Client Profile, Tariff & Hardware Details">
                 <Link
                   href={`/clients/${client._id}/edit`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white text-xs font-bold transition hover:border-cyan-400/50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white text-xs font-bold transition hover:border-cyan-400/50"
                 >
                   <Pencil className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>Edit Client</span>
+                  <span className="hidden sm:inline">Edit Client</span>
                 </Link>
               </Tooltip>
             )}
+          </div>
+        </div>
 
-            {isSuperAdmin && hasDue && (
-              <Tooltip content="Send WhatsApp payment reminder">
-                <a
-                  href={whatsappReminderUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold transition"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>WhatsApp Reminder</span>
-                </a>
-              </Tooltip>
-            )}
-
-            {/* Collection Actions & Super Admin Edit Approval Flow */}
-            {client.collectionEditUnlock?.isUnlocked ? (
-              <div className="inline-flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold animate-pulse">
-                  <Unlock className="w-3.5 h-3.5" />
-                  <span>Edit Approved by Super Admin</span>
+        {/* ─── Hero Client Identity & Action Card ─── */}
+        <div className="rounded-3xl glass-panel p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            {/* Identity & Badges */}
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-[#F8FAFC] truncate">
+                  {client.name}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
+                  {client.clientCode}
                 </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    client.status === ClientStatus.ACTIVE
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
+                      : isClientSuspended(client.status)
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25'
+                      : 'bg-rose-500/15 text-rose-500 border border-rose-500/25'
+                  }`}
+                >
+                  {client.status}
+                </span>
+                {client.collectionType === 'ONLINE' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                    <Globe className="w-3 h-3 text-purple-500" />
+                    <span>Online Collection</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
+                    <UserCheck className="w-3 h-3 text-emerald-500" />
+                    <span>Agent: {agentName}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Subtitle: Address & Clickable Phone */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-[#94A3B8]">
+                {client.address && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="truncate max-w-xs sm:max-w-md">{client.address}</span>
+                  </span>
+                )}
+                {client.phone && (
+                  <a
+                    href={`tel:${client.phone}`}
+                    className="inline-flex items-center gap-1 font-mono font-semibold text-slate-700 dark:text-slate-300 hover:text-cyan-500 transition"
+                  >
+                    <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>{client.phone}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Primary Action Button (Collect Payment / Edit Collection) */}
+            <div className="shrink-0 w-full sm:w-auto">
+              {client.collectionEditUnlock?.isUnlocked ? (
                 <button
                   type="button"
                   onClick={() => setIsCollectionModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-md shadow-amber-500/20 transition cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/25 transition cursor-pointer"
                 >
-                  <CreditCard className="w-3.5 h-3.5" />
+                  <CreditCard className="w-4 h-4" />
                   <span>Edit Collection</span>
                 </button>
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleRevokeEdit();
-                    }}
-                    disabled={isRevokingEdit}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold transition cursor-pointer"
-                  >
-                    {isRevokingEdit ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-                    <span>Revoke Edit</span>
-                  </button>
-                )}
-              </div>
-            ) : user?.role === UserRole.COLLECTION_AGENT && hasCycleCollected ? (() => {
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsCollectionModalOpen(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-indigo-700 hover:from-cyan-400 hover:to-indigo-600 text-white font-black text-xs shadow-lg shadow-cyan-500/25 transition cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Collect Payment</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Secondary Actions Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/80 dark:border-white/10">
+            {client.collectionEditUnlock?.isUnlocked && (
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold animate-pulse">
+                <Unlock className="w-3 h-3" />
+                <span>Edit Unlocked</span>
+              </span>
+            )}
+
+            {client.collectionEditUnlock?.isUnlocked && isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => void handleRevokeEdit()}
+                disabled={isRevokingEdit}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold transition cursor-pointer"
+              >
+                {isRevokingEdit ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                <span>Revoke Edit</span>
+              </button>
+            )}
+
+            {user?.role === UserRole.COLLECTION_AGENT && hasCycleCollected && !client.collectionEditUnlock?.isUnlocked && (() => {
               const ONE_HOUR_MS = 60 * 60 * 1000;
               const lastReq = client.collectionEditUnlock?.requestedAt
                 ? new Date(client.collectionEditUnlock.requestedAt).getTime()
@@ -776,14 +803,14 @@ export default function ClientProfileDashboardPage({
 
               return (
                 <div className="inline-flex items-center gap-2">
-                  <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                     <span>Cycle Collected</span>
-                  </div>
+                  </span>
                   {isCoolingDown ? (
                     <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Edit Approval Pending ({minsLeft}m)</span>
+                      <Clock className="w-3 h-3" />
+                      <span>Approval Pending ({minsLeft}m)</span>
                     </span>
                   ) : (
                     <button
@@ -791,43 +818,41 @@ export default function ClientProfileDashboardPage({
                       onClick={() => setIsCollectionModalOpen(true)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-bold transition cursor-pointer"
                     >
-                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <AlertTriangle className="w-3 h-3" />
                       <span>{lastReq > 0 ? 'Resend Edit Request' : 'Request Edit'}</span>
                     </button>
                   )}
                 </div>
               );
-            })() : (
-              <div className="inline-flex items-center gap-2">
-                <Tooltip content="Record cash or UPI collection">
-                  <button
-                    type="button"
-                    onClick={() => setIsCollectionModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-cyan-500/25 transition cursor-pointer"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>Collect Payment</span>
-                  </button>
-                </Tooltip>
+            })()}
 
-                {isSuperAdmin && (hasCycleCollected || client.collectionEditUnlock?.requestedAt) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleApproveEdit();
-                    }}
-                    disabled={isApprovingEdit}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold transition cursor-pointer"
-                  >
-                    {isApprovingEdit ? <Loader2 className="w-3 h-3 animate-spin" /> : <Unlock className="w-3.5 h-3.5" />}
-                    <span>{client.collectionEditUnlock?.requestedAt ? 'Approve Edit Request' : 'Unlock Edit for Agent'}</span>
-                  </button>
-                )}
-              </div>
+            {isSuperAdmin && (hasCycleCollected || client.collectionEditUnlock?.requestedAt) && !client.collectionEditUnlock?.isUnlocked && (
+              <button
+                type="button"
+                onClick={() => void handleApproveEdit()}
+                disabled={isApprovingEdit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold transition cursor-pointer"
+              >
+                {isApprovingEdit ? <Loader2 className="w-3 h-3 animate-spin" /> : <Unlock className="w-3.5 h-3.5" />}
+                <span>{client.collectionEditUnlock?.requestedAt ? 'Approve Edit Request' : 'Unlock Edit for Agent'}</span>
+              </button>
+            )}
+
+            {isSuperAdmin && hasDue && (
+              <a
+                href={whatsappReminderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold transition"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>WhatsApp Reminder</span>
+              </a>
             )}
 
             {isSuperAdmin && (
               <button
+                type="button"
                 onClick={() => {
                   if (isClientSuspended(client.status)) {
                     void handleToggleSuspension();
@@ -836,7 +861,7 @@ export default function ClientProfileDashboardPage({
                   }
                 }}
                 disabled={isSubmittingSuspension}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold transition border cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition border cursor-pointer ${
                   isClientSuspended(client.status)
                     ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25'
                     : 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
@@ -858,18 +883,18 @@ export default function ClientProfileDashboardPage({
           </div>
         </div>
 
-        {/* ─── Row 1: 4 Top Bento Financial Spark Cards ─── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* ─── Row 1: 4 Top Bento Financial Spark Cards (Unbreakable, 0 Truncation) ─── */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {/* Monthly Subscription Tariff */}
-          <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Monthly Plan</span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500">Monthly Plan</span>
               <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
                 {isBoth ? <Zap className="w-4 h-4" /> : isCable ? <Tv className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
               </div>
             </div>
             <div>
-              <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC]">
+              <div className="text-base sm:text-xl lg:text-2xl font-black text-slate-900 dark:text-[#F8FAFC]">
                 <Money amountMinor={client.monthlyAmountMinor} />
                 <span className="text-xs font-semibold text-slate-400 ml-1">/mo</span>
               </div>
@@ -879,10 +904,10 @@ export default function ClientProfileDashboardPage({
             </div>
           </div>
 
-          {/* Current Outstanding Dues */}
-          <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+          {/* Current Due Balance */}
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">Outstanding Balance</span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500">Due Balance</span>
               <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center shrink-0 ${
                 hasDue ? 'text-rose-500' : 'text-emerald-500'
               }`}>
@@ -890,406 +915,59 @@ export default function ClientProfileDashboardPage({
               </div>
             </div>
             <div>
-              <div className={`text-lg sm:text-2xl font-black ${hasDue ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              <div className={`text-base sm:text-xl lg:text-2xl font-black ${hasDue ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                 <Money amountMinor={client.outstandingBalanceMinor} />
               </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
-                {hasDue ? 'Cycle dues pending collection' : 'All billing cycles fully settled'}
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">
+                {hasDue ? 'Pending collection' : 'Fully settled'}
               </p>
             </div>
           </div>
 
           {/* Advance Wallet Balance */}
-          <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate"> Wallet Amount</span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500">Advance Wallet</span>
               <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-indigo-500 shrink-0">
                 <Wallet className="w-4 h-4" />
               </div>
             </div>
             <div>
-              <div className="text-lg sm:text-2xl font-black text-indigo-600 dark:text-indigo-400">
+              <div className="text-base sm:text-xl lg:text-2xl font-black text-indigo-600 dark:text-indigo-400">
                 <Money amountMinor={client.walletBalanceMinor} />
               </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
-                {hasWallet ? 'Auto-offsets future monthly dues' : 'No advance credit in wallet'}
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">
+                {hasWallet ? 'Available credit' : 'No advance'}
               </p>
             </div>
           </div>
 
           {/* Yearly Settlement Rate (for selected year) */}
-          <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
+          <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl glass-card flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">
-                {selectedYear} Total Paid
-              </span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500">Total Settled</span>
               <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl glass-icon-circle flex items-center justify-center text-teal-500 shrink-0">
                 <Receipt className="w-4 h-4" />
               </div>
             </div>
             <div>
-              <div className="text-lg sm:text-2xl font-black text-teal-600 dark:text-teal-400">
+              <div className="text-base sm:text-xl lg:text-2xl font-black text-teal-600 dark:text-teal-400">
                 <Money amountMinor={calendarGrid.yearSummary.totalPaidMinor} />
               </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
-                Of <Money amountMinor={calendarGrid.yearSummary.totalBilledMinor} /> billed in {selectedYear}
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">
+                {selectedYear} collections
               </p>
             </div>
           </div>
         </div>
-
-        {/* ─── Next Month Billing & Stored Wallet Offset Breakdown ─── */}
-        <div className="rounded-3xl glass-panel p-5 sm:p-6 border border-slate-200/80 dark:border-white/10 bg-gradient-to-r from-cyan-500/[0.03] via-indigo-500/[0.04] to-emerald-500/[0.03]">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-indigo-500 shrink-0">
-                <Wallet className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
-                    Next Cycle Billing & Wallet Offset Calculation
-                  </h3>
-                  {hasWallet && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
-                      Advance Stored Active
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                  {hasWallet
-                    ? 'Excess advance deposited in previous collections is automatically credited to discount the next payment.'
-                    : 'Standard monthly subscription billing cycle for this client.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsCollectionModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition cursor-pointer"
-              >
-                <CreditCard className="w-4 h-4 stroke-[2.5]" />
-                <span>
-                  {hasWallet
-                    ? `Collect Net Balance (${formatMinor(Math.max(0, (hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor) - client.walletBalanceMinor))})`
-                    : `Collect Payment (${formatMinor(hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor)})`}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4">
-            {/* Step 1: Monthly Plan Rate / Dues */}
-            <div className="p-4 rounded-2xl bg-white/60 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                <span>Selected Plan / Due:</span>
-                <span className="font-mono text-[10px] uppercase font-bold text-slate-400">Step 1</span>
-              </div>
-              <div className="text-xl font-black text-slate-900 dark:text-[#F8FAFC]">
-                <Money amountMinor={hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor} />
-              </div>
-              <p className="text-[10px] text-slate-500">
-                {hasDue ? 'Total outstanding dues pending' : `Standard rate (${planTitle})`}
-              </p>
-            </div>
-
-            {/* Step 2: Less Stored Wallet */}
-            <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
-                <span>Less: Stored Wallet Balance:</span>
-                <span className="font-mono text-[10px] uppercase font-bold text-indigo-400">Step 2</span>
-              </div>
-              <div className="text-xl font-black text-indigo-600 dark:text-indigo-400">
-                - <Money amountMinor={Math.min(client.walletBalanceMinor || 0, hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor)} />
-              </div>
-              <p className="text-[10px] text-slate-500">
-                {hasWallet
-                  ? `Total wallet: ${formatMinor(client.walletBalanceMinor)} available`
-                  : 'No advance credit in wallet'}
-              </p>
-            </div>
-
-            {/* Step 3: Net Cash / UPI Out of Pocket */}
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                <span>Net Cash / UPI to Collect:</span>
-                <span className="font-mono text-[10px] uppercase font-bold text-emerald-500">Final Net</span>
-              </div>
-              <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
-                <Money
-                  amountMinor={Math.max(
-                    0,
-                    (hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor) -
-                      (client.walletBalanceMinor || 0)
-                  )}
-                />
-              </div>
-              <p className="text-[10px] text-slate-500">
-                Exact out-of-pocket payment required today
-              </p>
-            </div>
-          </div>
-        </div>
-
-                {/* ─── Row 2: Bento Grid of Profile Details & Hardware Routing ─── */}
-{/* ─── Row 2: Bento Grid of Profile Details & Hardware Routing ─── */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Bento Card: Personal & Account Profile */}
-          <div className="rounded-3xl glass-panel p-6 space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
-              <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
-                  Client Profile & Contact Coordinates
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                  Verified identity, physical premises, and assigned field staff
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              {/* Full Name */}
-              <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Full Name</span>
-                <p className="font-bold text-sm text-slate-900 dark:text-[#F8FAFC]">{client.name}</p>
-              </div>
-
-              {/* Client Code */}
-              <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Client ID</span>
-                <p className="font-mono font-bold text-sm text-cyan-600 dark:text-cyan-400">{client.clientCode}</p>
-              </div>
-
-              {/* Phone */}
-              <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-                  <Phone className="w-3 h-3" />
-                  Primary Mobile
-                </span>
-                <a href={`tel:${client.phone}`} className="font-mono font-bold text-slate-900 dark:text-white hover:underline">
-                  {client.phone}
-                </a>
-              </div>
-
-              {/* WhatsApp */}
-              <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-                  <MessageCircle className="w-3 h-3 text-emerald-500" />
-                  WhatsApp Number
-                </span>
-                {isSuperAdmin ? (
-                  <a
-                    href={`https://wa.me/${(client.whatsapp || client.phone).replace(/\D/g, '')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
-                  >
-                    <span>{client.whatsapp || client.phone}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                ) : (
-                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                    {client.whatsapp || client.phone}
-                  </span>
-                )}
-              </div>
-
-              {/* Physical Address */}
-              <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-                  <MapPin className="w-3 h-3" />
-                  Installation Address & Landmark
-                </span>
-                <p className="font-medium text-slate-800 dark:text-slate-200">{client.address}</p>
-              </div>
-
-              {/* Collection Mode & Assigned Agent */}
-              <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-                  {client.collectionType === 'ONLINE' ? <Globe className="w-3 h-3 text-purple-500" /> : <UserCheck className="w-3 h-3 text-emerald-500" />}
-                  Collection Mode & Assignment
-                </span>
-                {client.collectionType === 'ONLINE' ? (
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
-                      Online Collection
-                    </span>
-                    <span className="text-xs text-slate-500">Direct Online & Super Admin Console</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
-                      Agent Collection
-                    </span>
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      Assigned Agent: {agentName}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Activation Date */}
-              <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Account Active Since</span>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200">
-                    {new Date(client.activationDate).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    })}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-400">Status</span>
-                  <p className="font-bold text-emerald-500 uppercase">{client.status}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Bento Card: Subscription Plans & Hardware Architecture */}
-          <div className="rounded-3xl glass-panel p-6 space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
-              <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-indigo-500">
-                <Layers className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
-                  Subscription Plan & Multi-Provider Hardware
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                  Digital Cable MSO, FTTH broadband links, and hardware identifiers
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              {/* Category Pill Bar */}
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20">
-                <div className="flex items-center gap-2">
-                  {isBoth ? (
-                    <Zap className="w-5 h-5 text-indigo-500" />
-                  ) : isCable ? (
-                    <Tv className="w-5 h-5 text-amber-500" />
-                  ) : (
-                    <Wifi className="w-5 h-5 text-cyan-500" />
-                  )}
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-slate-500">Service Category</span>
-                    <p className="font-bold text-sm text-slate-900 dark:text-white">
-                      {isBoth ? 'Cable TV & Broadband Combo' : isCable ? 'Cable TV Distribution' : 'Broadband FTTH Internet'}
-                    </p>
-                  </div>
-                </div>
-                <span className="px-3 py-1 rounded-full text-xs font-black bg-indigo-500 text-white shadow-md">
-                  <Money amountMinor={client.monthlyAmountMinor} /> / mo
-                </span>
-              </div>
-
-              {/* Package Name */}
-              <div className="p-3.5 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Plan / Package Title</span>
-                <p className="font-bold text-sm text-slate-900 dark:text-[#F8FAFC]">{planTitle}</p>
-              </div>
-
-              {/* Cable TV Hardware Details (if cable/combo) */}
-              {(isCable || isBoth) && (
-                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Tv className="w-3.5 h-3.5" />
-                      <span>Cable TV Provider & STB Binding</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-slate-500">MSO: {cableProviderName}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">Set-Top Box MAC ID</span>
-                      <span className="font-mono font-bold text-sm text-slate-900 dark:text-white">
-                        {macAddress || 'N/A'}
-                      </span>
-                    </div>
-
-                    {macAddress && (
-                      <button
-                        onClick={() => copyToClipboard(macAddress)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition cursor-pointer"
-                      >
-                        {copiedMac ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedMac ? 'Copied' : 'Copy MAC'}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {cableSub?.planAmountSnapshotMinor !== undefined && cableSub.planAmountSnapshotMinor > 0 && (
-                    <div className="text-[10px] text-amber-700/80 dark:text-amber-300/80 font-medium pt-1 border-t border-amber-500/15">
-                      Cable Tariff: <Money amountMinor={cableSub.planAmountSnapshotMinor} /> / mo {cableSub.planName ? `• ${cableSub.planName}` : ''}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Internet FTTH Multi-Provider Routing (if internet/combo) */}
-              {(isInternet || isBoth) && (
-                <div className="p-3.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Wifi className="w-3.5 h-3.5" />
-                      <span>Broadband ISP Routing</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400">
-                      Primary ISP: {internetProviderName}
-                    </span>
-                  </div>
-
-                  {internetSub?.planAmountSnapshotMinor !== undefined && internetSub.planAmountSnapshotMinor > 0 && (
-                    <div className="text-[10px] text-cyan-700/80 dark:text-cyan-300/80 font-medium pt-1 border-t border-cyan-500/15">
-                      Internet Tariff: <Money amountMinor={internetSub.planAmountSnapshotMinor} /> / mo {internetSub.planName ? `• ${internetSub.planName}` : ''}
-                    </div>
-                  )}
-
-                  {/* Multi-ISP list if secondary providers present */}
-                  {((internetSub?.additionalProviderIds && internetSub.additionalProviderIds.length > 0) ||
-                    (client.additionalProviderIds && client.additionalProviderIds.length > 0)) && (
-                    <div className="pt-2 border-t border-cyan-500/20">
-                      <span className="text-[10px] text-slate-400 block mb-1">
-                        Secondary Redundancy Carriers ({
-                          (internetSub?.additionalProviderIds || client.additionalProviderIds || []).length
-                        })
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(internetSub?.additionalProviderIds || client.additionalProviderIds || []).map((prov, i) => (
-                          <span
-                            key={i}
-                            className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25"
-                          >
-                            {typeof prov === 'object' && prov !== null ? prov.name : `ISP #${i + 2}`}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* ─── Row 3: Options Tab Navigation Bar & Detailed Views ─── */}
-        <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-5">
+        {/* ─── Row 2: Options Tab Navigation Bar & Detailed Views ─── */}
+        <div className="rounded-3xl glass-panel p-4 sm:p-6 space-y-5">
           {/* Options Tab Selector (Horizontal Swipe/Scrollable on mobile) */}
           <div className="flex items-center gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10 overflow-x-auto no-scrollbar scroll-smooth">
             <button
               type="button"
               onClick={() => setActiveTab('calendar')}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'calendar'
                   ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
@@ -1302,7 +980,7 @@ export default function ClientProfileDashboardPage({
             <button
               type="button"
               onClick={() => setActiveTab('payments')}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'payments'
                   ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
@@ -1314,8 +992,21 @@ export default function ClientProfileDashboardPage({
 
             <button
               type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                activeTab === 'profile'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Client Info & Hardware</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('wallet')}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'wallet'
                   ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
@@ -1328,7 +1019,7 @@ export default function ClientProfileDashboardPage({
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'ledger'
                   ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
@@ -1341,7 +1032,7 @@ export default function ClientProfileDashboardPage({
             <button
               type="button"
               onClick={() => setActiveTab('remarks')}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`shrink-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'remarks'
                   ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20 font-black'
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
@@ -2107,6 +1798,354 @@ export default function ClientProfileDashboardPage({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* TAB CONTENT: CLIENT PROFILE & HARDWARE ARCHITECTURE */}
+          {activeTab === 'profile' && (
+            <div className="space-y-6">
+              {/* Bento Grid: Personal & Hardware */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Bento Card: Personal & Account Profile */}
+                <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
+                    <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                      <UserCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        Client Profile & Contact Coordinates
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                        Verified identity, physical premises, and assigned field staff
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
+                    {/* Full Name */}
+                    <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Full Name</span>
+                      <p className="font-bold text-sm text-slate-900 dark:text-[#F8FAFC]">{client.name}</p>
+                    </div>
+
+                    {/* Client Code */}
+                    <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Client ID</span>
+                      <p className="font-mono font-bold text-sm text-cyan-600 dark:text-cyan-400">{client.clientCode}</p>
+                    </div>
+
+                    {/* Phone */}
+                    <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
+                        <Phone className="w-3 h-3" />
+                        Primary Mobile
+                      </span>
+                      <a href={`tel:${client.phone}`} className="font-mono font-bold text-slate-900 dark:text-white hover:underline">
+                        {client.phone}
+                      </a>
+                    </div>
+
+                    {/* WhatsApp */}
+                    <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
+                        <MessageCircle className="w-3 h-3 text-emerald-500" />
+                        WhatsApp Number
+                      </span>
+                      {isSuperAdmin ? (
+                        <a
+                          href={`https://wa.me/${(client.whatsapp || client.phone).replace(/\D/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+                        >
+                          <span>{client.whatsapp || client.phone}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                          {client.whatsapp || client.phone}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Physical Address */}
+                    <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
+                        <MapPin className="w-3 h-3" />
+                        Installation Address & Landmark
+                      </span>
+                      <p className="font-medium text-slate-800 dark:text-slate-200">{client.address}</p>
+                    </div>
+
+                    {/* Collection Mode & Assigned Agent */}
+                    <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
+                        {client.collectionType === 'ONLINE' ? <Globe className="w-3 h-3 text-purple-500" /> : <UserCheck className="w-3 h-3 text-emerald-500" />}
+                        Collection Mode & Assignment
+                      </span>
+                      {client.collectionType === 'ONLINE' ? (
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                            Online Collection
+                          </span>
+                          <span className="text-xs text-slate-500">Direct Online & Super Admin Console</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
+                            Agent Collection
+                          </span>
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            Assigned Agent: {agentName}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Activation Date */}
+                    <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] flex items-center justify-between">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Account Active Since</span>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          {new Date(client.activationDate).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                          })}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-slate-400">Status</span>
+                        <p className="font-bold text-emerald-500 uppercase">{client.status}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bento Card: Subscription Plans & Hardware Architecture */}
+                <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
+                    <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-indigo-500 shrink-0">
+                      <Layers className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        Subscription Plan & Multi-Provider Hardware
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                        Digital Cable MSO, FTTH broadband links, and hardware identifiers
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    {/* Category Pill Bar */}
+                    <div className="flex items-center justify-between p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20">
+                      <div className="flex items-center gap-2">
+                        {isBoth ? (
+                          <Zap className="w-5 h-5 text-indigo-500" />
+                        ) : isCable ? (
+                          <Tv className="w-5 h-5 text-amber-500" />
+                        ) : (
+                          <Wifi className="w-5 h-5 text-cyan-500" />
+                        )}
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-500">Service Category</span>
+                          <p className="font-bold text-sm text-slate-900 dark:text-white">
+                            {isBoth ? 'Cable TV & Broadband Combo' : isCable ? 'Cable TV Distribution' : 'Broadband FTTH Internet'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="px-3 py-1 rounded-full text-xs font-black bg-indigo-500 text-white shadow-md">
+                        <Money amountMinor={client.monthlyAmountMinor} /> / mo
+                      </span>
+                    </div>
+
+                    {/* Package Name */}
+                    <div className="p-3.5 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Plan / Package Title</span>
+                      <p className="font-bold text-sm text-slate-900 dark:text-[#F8FAFC]">{planTitle}</p>
+                    </div>
+
+                    {/* Cable TV Hardware Details (if cable/combo) */}
+                    {(isCable || isBoth) && (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <Tv className="w-3.5 h-3.5" />
+                            <span>Cable TV Provider & STB Binding</span>
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-500">MSO: {cableProviderName}</span>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1">
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">Set-Top Box MAC ID</span>
+                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-white">
+                              {macAddress || 'N/A'}
+                            </span>
+                          </div>
+
+                          {macAddress && (
+                            <button
+                              onClick={() => copyToClipboard(macAddress)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition cursor-pointer"
+                            >
+                              {copiedMac ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              <span>{copiedMac ? 'Copied' : 'Copy MAC'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {cableSub?.planAmountSnapshotMinor !== undefined && cableSub.planAmountSnapshotMinor > 0 && (
+                          <div className="text-[10px] text-amber-700/80 dark:text-amber-300/80 font-medium pt-1 border-t border-amber-500/15">
+                            Cable Tariff: <Money amountMinor={cableSub.planAmountSnapshotMinor} /> / mo {cableSub.planName ? `• ${cableSub.planName}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Internet FTTH Multi-Provider Routing (if internet/combo) */}
+                    {(isInternet || isBoth) && (
+                      <div className="p-3.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <Wifi className="w-3.5 h-3.5" />
+                            <span>Broadband ISP Routing</span>
+                          </span>
+                          <span className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400">
+                            Primary ISP: {internetProviderName}
+                          </span>
+                        </div>
+
+                        {internetSub?.planAmountSnapshotMinor !== undefined && internetSub.planAmountSnapshotMinor > 0 && (
+                          <div className="text-[10px] text-cyan-700/80 dark:text-cyan-300/80 font-medium pt-1 border-t border-cyan-500/15">
+                            Internet Tariff: <Money amountMinor={internetSub.planAmountSnapshotMinor} /> / mo {internetSub.planName ? `• ${internetSub.planName}` : ''}
+                          </div>
+                        )}
+
+                        {/* Multi-ISP list if secondary providers present */}
+                        {((internetSub?.additionalProviderIds && internetSub.additionalProviderIds.length > 0) ||
+                          (client.additionalProviderIds && client.additionalProviderIds.length > 0)) && (
+                          <div className="pt-2 border-t border-cyan-500/20">
+                            <span className="text-[10px] text-slate-400 block mb-1">
+                              Secondary Redundancy Carriers ({
+                                (internetSub?.additionalProviderIds || client.additionalProviderIds || []).length
+                              })
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(internetSub?.additionalProviderIds || client.additionalProviderIds || []).map((prov, i) => (
+                                <span
+                                  key={i}
+                                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25"
+                                >
+                                  {typeof prov === 'object' && prov !== null ? prov.name : `ISP #${i + 2}`}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Next Month Billing & Stored Wallet Offset Breakdown */}
+              <div className="rounded-3xl glass-panel p-5 sm:p-6 border border-slate-200/80 dark:border-white/10 bg-gradient-to-r from-cyan-500/[0.03] via-indigo-500/[0.04] to-emerald-500/[0.03]">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-indigo-500 shrink-0">
+                      <Wallet className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                          Next Cycle Billing & Wallet Offset Calculation
+                        </h3>
+                        {hasWallet && (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
+                            Advance Stored Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                        {hasWallet
+                          ? 'Excess advance deposited in previous collections is automatically credited to discount the next payment.'
+                          : 'Standard monthly subscription billing cycle for this client.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsCollectionModalOpen(true)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition cursor-pointer"
+                    >
+                      <CreditCard className="w-4 h-4 stroke-[2.5]" />
+                      <span>
+                        {hasWallet
+                          ? `Collect Net Balance (${formatMinor(Math.max(0, (hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor) - client.walletBalanceMinor))})`
+                          : `Collect Payment (${formatMinor(hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor)})`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4">
+                  {/* Step 1: Monthly Plan Rate / Dues */}
+                  <div className="p-4 rounded-2xl bg-white/60 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                      <span>Selected Plan / Due:</span>
+                      <span className="font-mono text-[10px] uppercase font-bold text-slate-400">Step 1</span>
+                    </div>
+                    <div className="text-xl font-black text-slate-900 dark:text-[#F8FAFC]">
+                      <Money amountMinor={hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor} />
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      {hasDue ? 'Total outstanding dues pending' : `Standard rate (${planTitle})`}
+                    </p>
+                  </div>
+
+                  {/* Step 2: Less Stored Wallet */}
+                  <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                      <span>Less: Stored Wallet Balance:</span>
+                      <span className="font-mono text-[10px] uppercase font-bold text-indigo-400">Step 2</span>
+                    </div>
+                    <div className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                      - <Money amountMinor={Math.min(client.walletBalanceMinor || 0, hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor)} />
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      {hasWallet
+                        ? `Total wallet: ${formatMinor(client.walletBalanceMinor)} available`
+                        : 'No advance credit in wallet'}
+                    </p>
+                  </div>
+
+                  {/* Step 3: Net Cash / UPI Out of Pocket */}
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <span>Net Cash / UPI to Collect:</span>
+                      <span className="font-mono text-[10px] uppercase font-bold text-emerald-500">Final Net</span>
+                    </div>
+                    <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
+                      <Money
+                        amountMinor={Math.max(
+                          0,
+                          (hasDue ? client.outstandingBalanceMinor : client.monthlyAmountMinor) -
+                            (client.walletBalanceMinor || 0)
+                        )}
+                      />
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      Exact out-of-pocket payment required today
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
