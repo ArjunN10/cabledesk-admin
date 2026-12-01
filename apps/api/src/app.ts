@@ -25,6 +25,9 @@ import { ZodError } from 'zod';
 
 const app: Express = express();
 
+// Trust Render / Cloudflare reverse proxy so req.ip & rate limiters use real client IP
+app.set('trust proxy', 1);
+
 // ─── Security headers ─────────────────────────────────────────────────────────
 app.use(
   helmet({
@@ -84,7 +87,11 @@ const globalLimiter = rateLimit({
   max: env.RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => env.NODE_ENV === 'test' || env.NODE_ENV === 'development',
+  skip: (req) =>
+    env.NODE_ENV === 'test' ||
+    env.NODE_ENV === 'development' ||
+    req.path === '/health/live' ||
+    req.path === '/health/ready',
   message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many requests' } },
 });
 

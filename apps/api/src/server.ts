@@ -11,7 +11,7 @@ async function start(): Promise<void> {
   try {
     await connectDb(env.MONGODB_URI);
 
-    server.listen(env.PORT, () => {
+    server.listen(env.PORT, '0.0.0.0', () => {
       logger.info({
         msg: `${env.APP_NAME} API running`,
         port: env.PORT,

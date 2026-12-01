@@ -17,6 +17,11 @@ describe('App Health Endpoints', () => {
     expect((res.body as unknown) as Record<string, unknown>).toEqual({ status: 'ok' });
   });
 
+  it('HEAD /health/live returns 200 ok for uptime monitors', async () => {
+    const res = await request(app).head('/health/live');
+    expect(res.status).toBe(200);
+  });
+
   it('GET /api/v1 returns 200 with app info', async () => {
     const res = await request(app).get('/api/v1');
     expect(res.status).toBe(200);
