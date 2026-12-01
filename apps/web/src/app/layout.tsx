@@ -127,13 +127,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className={inter.variable}>
-      <head>
+      <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased transition-colors duration-300">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+          }}
         />
-      </head>
-      <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased transition-colors duration-300">
         <RegisterServiceWorker />
         <ThemeProvider
           attribute="class"

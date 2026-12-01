@@ -27,12 +27,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    return tokenManager.getUser<AuthUser>();
-  });
-  const [isLoading, setIsLoading] = useState(() => {
-    return !tokenManager.getUser();
-  });
+  // Initialize identically on server and client to prevent React hydration mismatches
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const router = useRouter();
 
   const refreshUser = useCallback(async () => {
@@ -60,6 +57,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const cachedUser = tokenManager.getUser<AuthUser>();
+    if (cachedUser) {
+      setUser(cachedUser);
+      setIsLoading(false);
+    }
     void refreshUser();
   }, [refreshUser]);
 
