@@ -135,6 +135,7 @@ export class DatabaseService {
     }
 
     const hasDriveCreds = googleDriveService.hasCredentials();
+    const authMode = googleDriveService.getAuthMode();
 
     return {
       backupIntervalMonths: intervalMonths,
@@ -142,7 +143,8 @@ export class DatabaseService {
       lastBackupAt,
       nextBackupDate: nextDate.toISOString(),
       daysUntilNextBackup,
-      driveBackupEnabled: hasDriveCreds,
+      driveBackupEnabled: Boolean(settings.googleDriveEnabled && hasDriveCreds),
+      authMode,
       googleDriveEnabled: settings.googleDriveEnabled ?? false,
       googleDriveFolderId: settings.googleDriveFolderId || env.GOOGLE_DRIVE_FOLDER_ID,
       googleDriveEmail: settings.googleDriveEmail,
@@ -202,20 +204,18 @@ export class DatabaseService {
       totalDocuments,
     });
 
-    // Prune local backups exceeding retention
-    const retentionLimit = settings.retentionCopies || 10;
-    const allFiles = fs
-      .readdirSync(backupDir)
-      .filter((f) => f.startsWith('cabledesk-backup_') && f.endsWith('.zip'))
-      .map((f) => ({
-        name: f,
-        time: fs.statSync(path.join(backupDir, f)).birthtime.getTime(),
-      }))
-      .sort((a, b) => b.time - a.time);
+    const pruneLocalBackups = (maxCopies: number) => {
+      const files = fs
+        .readdirSync(backupDir)
+        .filter((f) => f.startsWith('cabledesk-backup_') && f.endsWith('.zip'))
+        .map((f) => ({
+          name: f,
+          time: fs.statSync(path.join(backupDir, f)).birthtime.getTime(),
+        }))
+        .sort((a, b) => b.time - a.time);
 
-    if (allFiles.length > retentionLimit) {
-      const toDelete = allFiles.slice(retentionLimit);
-      for (const item of toDelete) {
+      if (files.length <= maxCopies) return;
+      for (const item of files.slice(maxCopies)) {
         try {
           fs.unlinkSync(path.join(backupDir, item.name));
           logger.info({ msg: 'Pruned old local backup archive', filename: item.name });
@@ -223,24 +223,46 @@ export class DatabaseService {
           logger.error({ err, filename: item.name, msg: 'Failed to delete old backup file' });
         }
       }
-    }
+    };
 
-    // Google Drive remote sync (if configured or credentials available)
+    // Prune local backups exceeding configured retention
+    const retentionLimit = settings.retentionCopies || 10;
+    pruneLocalBackups(retentionLimit);
+
+    // Google Drive remote sync (only when enabled in Settings, or credentials + folder configured without explicit toggle off)
     let driveFileId: string | undefined;
     let driveWebViewLink: string | undefined;
+    let driveUploaded = false;
+    let driveError: string | undefined;
 
     const targetFolder = settings.googleDriveFolderId || env.GOOGLE_DRIVE_FOLDER_ID;
+    const driveEnabledInSettings = Boolean(settings.googleDriveEnabled);
 
-    if (googleDriveService.hasCredentials()) {
-      try {
-        const uploadRes = await googleDriveService.uploadBackup(fullPath, filename, targetFolder);
-        if (uploadRes) {
-          driveFileId = uploadRes.fileId;
-          driveWebViewLink = uploadRes.webViewLink;
-          await googleDriveService.pruneDriveBackups(targetFolder, retentionLimit);
+    if (driveEnabledInSettings) {
+      if (!googleDriveService.hasCredentials()) {
+        driveError =
+          'Google Drive sync is enabled in Settings, but Google credentials are not configured on the API server.';
+        logger.warn({ msg: driveError });
+      } else {
+        try {
+          const uploadRes = await googleDriveService.uploadBackup(fullPath, filename, targetFolder);
+          if (uploadRes?.fileId) {
+            driveUploaded = true;
+            driveFileId = uploadRes.fileId;
+            driveWebViewLink = uploadRes.webViewLink;
+            await googleDriveService.pruneDriveBackups(targetFolder, retentionLimit);
+
+            if (settings.deleteLocalAfterDriveUpload) {
+              // Keep only the single latest local archive on disk once safely uploaded to Drive
+              pruneLocalBackups(1);
+            }
+          } else {
+            driveError = uploadRes?.error || 'Google Drive upload did not return a file ID.';
+          }
+        } catch (err: unknown) {
+          driveError = err instanceof Error ? err.message : 'Google Drive upload failed.';
+          logger.warn({ err, msg: 'Google Drive sync failed' });
         }
-      } catch (err) {
-        logger.warn({ err, msg: 'Google Drive sync skipped or failed' });
       }
     }
 
@@ -257,6 +279,8 @@ export class DatabaseService {
       collectionsCount: collections.length,
       driveFileId,
       driveWebViewLink,
+      driveUploaded,
+      driveError,
     };
   }
 

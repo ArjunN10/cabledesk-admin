@@ -42,10 +42,15 @@ export class DatabaseController {
   createBackup = async (_req: Request, res: Response): Promise<void> => {
     try {
       const record = await this.service.createBackup();
+      const driveSuffix = record.driveUploaded
+        ? ' and uploaded to Google Drive!'
+        : record.driveError
+          ? ` locally (Google Drive upload failed: ${record.driveError})`
+          : '.';
       res.status(201).json({
         success: true,
         data: record,
-        message: `Database backup created successfully (${record.sizeMB} MB, ${record.documentCount} documents).`,
+        message: `Database backup created (${record.sizeMB} MB, ${record.documentCount} documents)${driveSuffix}`,
       });
     } catch (err: unknown) {
       const error = err as { status?: number; code?: string; message?: string };
@@ -82,7 +87,7 @@ export class DatabaseController {
       const folderIdOrUrl = req.body?.folderId as string | undefined;
       const result = await this.service.testDriveConnection(folderIdOrUrl);
       res.status(200).json({
-        success: result.ok,
+        success: true,
         data: result,
       });
     } catch (err: unknown) {

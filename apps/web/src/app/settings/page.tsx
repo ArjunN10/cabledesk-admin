@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useBrand } from '@/lib/brand-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, tokenManager } from '@/lib/api-client';
 import { AppShell } from '@/components/AppShell';
 import {
   UserRole,
@@ -112,6 +112,7 @@ interface BackupStatusData {
   nextBackupDate: string;
   daysUntilNextBackup: number;
   driveBackupEnabled: boolean;
+  authMode?: 'service_account' | 'oauth2' | 'none';
   googleDriveEnabled?: boolean;
   googleDriveFolderId?: string;
   googleDriveEmail?: string;
@@ -291,12 +292,29 @@ export default function SettingsPage() {
   const handleTriggerBackup = async () => {
     setIsTriggeringBackup(true);
     try {
-      const res = await apiClient<{ filename: string; sizeMB: number; documentCount: number }>(
-        '/api/v1/database/backups/create',
-        { method: 'POST' }
-      );
+      const res = await apiClient<{
+        filename: string;
+        sizeMB: number;
+        documentCount: number;
+        driveUploaded?: boolean;
+        driveWebViewLink?: string;
+        driveError?: string;
+      }>('/api/v1/database/backups/create', { method: 'POST' });
       if (res.success && res.data) {
-        toast.success(`Database backup archive created! (${res.data.sizeMB} MB, ${res.data.documentCount} records)`);
+        if (res.data.driveUploaded) {
+          toast.success(
+            `Backup created (${res.data.sizeMB} MB, ${res.data.documentCount} records) and uploaded to Google Drive!`
+          );
+        } else if (res.data.driveError) {
+          toast.warning(
+            `Local backup created (${res.data.sizeMB} MB), but Google Drive upload failed: ${res.data.driveError}`,
+            { duration: 7000 }
+          );
+        } else {
+          toast.success(
+            `Database backup archive created! (${res.data.sizeMB} MB, ${res.data.documentCount} records)`
+          );
+        }
         void fetchDbMetrics();
       }
     } catch (err: unknown) {
@@ -307,11 +325,35 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDownloadBackup = (filename: string) => {
-    const rawBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
-    const baseWithoutV1 = rawBase.endsWith('/api/v1') ? rawBase.slice(0, -7) : rawBase;
-    const downloadUrl = `${baseWithoutV1}/api/v1/database/backups/download/${encodeURIComponent(filename)}`;
-    window.open(downloadUrl, '_blank');
+  const handleDownloadBackup = async (filename: string) => {
+    try {
+      const rawBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+      const baseWithoutV1 = rawBase.endsWith('/api/v1') ? rawBase.slice(0, -7) : rawBase;
+      const downloadUrl = `${baseWithoutV1}/api/v1/database/backups/download/${encodeURIComponent(filename)}`;
+      const token = tokenManager.getAccessToken();
+      const headers = new Headers();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+
+      const response = await fetch(downloadUrl, {
+        headers,
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        throw new Error(`Download failed (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to download backup archive');
+    }
   };
 
   const handleTestDriveConnection = async () => {
@@ -1765,31 +1807,39 @@ export default function SettingsPage() {
 
                     <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950/80 border border-slate-300/60 dark:border-white/10 space-y-1.5">
                       <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-semibold">
-                        Step 1: Share folder with this Service Email (Editor)
+                        {backupStatus?.authMode === 'oauth2'
+                          ? 'Server Auth: Personal Google Drive OAuth2 Connected'
+                          : backupStatus?.serviceAccountEmail
+                            ? 'Step 1: Share folder with this Service Email (Editor)'
+                            : 'Step 1: Server Credentials Status'}
                       </span>
-                      <div className="flex items-center justify-between gap-2 p-1.5 rounded-md bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/5 font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
-                        <span className="truncate select-all">
-                          {backupStatus?.serviceAccountEmail ||
-                            'cabledesk-backup@cable-crm-master.iam.gserviceaccount.com'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyServiceEmail(
-                              backupStatus?.serviceAccountEmail ||
-                                'cabledesk-backup@cable-crm-master.iam.gserviceaccount.com'
-                            )
-                          }
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/10 transition cursor-pointer text-slate-600 dark:text-slate-300"
-                          title="Copy Email"
-                        >
-                          {copiedServiceEmail ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
+                      {backupStatus?.authMode === 'oauth2' ? (
+                        <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          OAuth2 Refresh Token configured — uploads directly to your personal Google Drive storage quota.
+                        </div>
+                      ) : backupStatus?.serviceAccountEmail ? (
+                        <div className="flex items-center justify-between gap-2 p-1.5 rounded-md bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/5 font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                          <span className="truncate select-all">
+                            {backupStatus.serviceAccountEmail}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyServiceEmail(backupStatus.serviceAccountEmail!)}
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-white/10 transition cursor-pointer text-slate-600 dark:text-slate-300"
+                            title="Copy Email"
+                          >
+                            {copiedServiceEmail ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="p-1.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                          Not configured on API server yet. Set OAuth2 credentials (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN) in Render / .env for personal Gmail Drive uploads.
+                        </div>
+                      )}
                     </div>
 
                     <ol className="text-[11px] text-slate-600 dark:text-slate-400 space-y-1 list-decimal list-inside leading-relaxed">

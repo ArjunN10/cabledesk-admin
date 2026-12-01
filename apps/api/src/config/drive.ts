@@ -87,6 +87,17 @@ export class GoogleDriveService {
     return false;
   }
 
+  getAuthMode(): 'service_account' | 'oauth2' | 'none' {
+    if (env.NODE_ENV === 'test') return 'none';
+    if (this.resolveKeyPath() || (env.GOOGLE_SERVICE_ACCOUNT_EMAIL && env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY)) {
+      return 'service_account';
+    }
+    if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) {
+      return 'oauth2';
+    }
+    return 'none';
+  }
+
   private getDriveClient(): drive_v3.Drive | null {
     if (env.NODE_ENV === 'test') {
       return null;
@@ -234,14 +245,17 @@ export class GoogleDriveService {
     filePath: string,
     filename: string,
     rawFolderIdOrUrl?: string
-  ): Promise<{ fileId: string; webViewLink?: string } | null> {
+  ): Promise<{ fileId?: string; webViewLink?: string; error?: string } | null> {
     const drive = this.getDriveClient();
     if (!drive) {
       logger.info({
         msg: 'Google Drive credentials not configured or in test mode; skipping remote upload',
         filename,
       });
-      return null;
+      return {
+        error:
+          'Google Drive credentials not configured on server. Set OAuth2 (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN) or Service Account env variables.',
+      };
     }
 
     const folderId = extractDriveFolderId(rawFolderIdOrUrl || env.GOOGLE_DRIVE_FOLDER_ID);
@@ -279,9 +293,15 @@ export class GoogleDriveService {
       });
 
       return { fileId, webViewLink };
-    } catch (err) {
+    } catch (err: unknown) {
+      const errObj = err as { message?: string };
+      const rawMessage = errObj?.message || 'Failed to upload backup to Google Drive';
+      const friendlyMessage = rawMessage.toLowerCase().includes('storage quota')
+        ? 'Google Service Accounts have 0 GB Drive quota for personal "My Drive" folders. Switch server credentials to OAuth2 (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN) or use a Google Workspace Shared Drive.'
+        : rawMessage;
+
       logger.error({ err, filename, folderId, msg: 'Failed to upload backup to Google Drive' });
-      return null;
+      return { error: friendlyMessage };
     }
   }
 

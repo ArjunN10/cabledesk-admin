@@ -51,6 +51,8 @@ export interface BackupRecord {
   collectionsCount?: number;
   driveFileId?: string;
   driveWebViewLink?: string;
+  driveUploaded?: boolean;
+  driveError?: string;
 }
 
 export interface BackupStatus {
@@ -60,6 +62,7 @@ export interface BackupStatus {
   nextBackupDate: string;
   daysUntilNextBackup: number;
   driveBackupEnabled: boolean;
+  authMode?: 'service_account' | 'oauth2' | 'none';
   googleDriveEnabled: boolean;
   googleDriveFolderId?: string;
   googleDriveEmail?: string;
