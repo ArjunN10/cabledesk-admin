@@ -41,8 +41,11 @@ export interface DatabaseStats {
   databaseDiskPercent: number;
 }
 
+export type BackupTriggerType = 'auto' | 'manual' | 'legacy';
+
 export interface BackupRecord {
   filename: string;
+  triggerType?: BackupTriggerType;
   sizeBytes: number;
   sizeMB: number;
   createdAt: string;

@@ -95,6 +95,7 @@ interface DatabaseStatsData {
 
 interface BackupRecordData {
   filename: string;
+  triggerType?: 'auto' | 'manual' | 'legacy';
   sizeBytes: number;
   sizeMB: number;
   createdAt: string;
@@ -192,6 +193,7 @@ export default function SettingsPage() {
   // Database Storage & Automated Backup Metrics
   const [dbStats, setDbStats] = useState<DatabaseStatsData | null>(null);
   const [backupStatus, setBackupStatus] = useState<BackupStatusData | null>(null);
+  const [backupTypeFilter, setBackupTypeFilter] = useState<'all' | 'manual' | 'auto'>('all');
   const [isLoadingDbStats, setIsLoadingDbStats] = useState(false);
   const [isTriggeringBackup, setIsTriggeringBackup] = useState(false);
   const [storageUnitMode, setStorageUnitMode] = useState<'DUAL' | 'MB' | 'GB'>('DUAL');
@@ -1553,16 +1555,24 @@ export default function SettingsPage() {
                   <span className="font-bold text-slate-900 dark:text-[#F8FAFC]">
                     {backupStatus?.lastBackupAt
                       ? new Date(backupStatus.lastBackupAt).toLocaleString('en-IN', {
-                          day: 'numeric',
+                          timeZone: timezone || 'Asia/Kolkata',
+                          day: '2-digit',
                           month: 'short',
                           year: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit',
+                          second: '2-digit',
+                          hour12: true,
                         })
                       : 'Initial System State (Pending run)'}
                   </span>
                   <span className="text-[10px] text-slate-400 block font-mono">
                     Vault Size: {backupStatus?.totalBackupSizeMB ?? 0} MB
+                    {backupStatus?.backups?.[0]?.triggerType === 'auto'
+                      ? ' • Last: Auto'
+                      : backupStatus?.backups?.[0]?.triggerType === 'manual'
+                        ? ' • Last: Manual'
+                        : ''}
                   </span>
                 </div>
 
@@ -1879,107 +1889,183 @@ export default function SettingsPage() {
               </div>
 
               {/* Recent Backup Archives List */}
-              {backupStatus && backupStatus.backups.length > 0 && (
-                <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-1">
-                    <span className="font-bold text-slate-700 dark:text-[#94A3B8]">
-                      Available Backup Archives on Disk ({backupStatus.backups.length} of max {retentionCopies}):
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      Vault Path: Local Server Archive Vault (./backups)
-                    </span>
-                  </div>
+              {backupStatus && backupStatus.backups.length > 0 && (() => {
+                const filteredBackups = backupStatus.backups.filter((b) => {
+                  if (backupTypeFilter === 'all') return true;
+                  return b.triggerType === backupTypeFilter;
+                });
+                const autoCount = backupStatus.backups.filter((b) => b.triggerType === 'auto').length;
+                const manualCount = backupStatus.backups.filter((b) => b.triggerType === 'manual').length;
 
-                  <div className="divide-y divide-slate-200/60 dark:divide-white/5 rounded-xl border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white dark:bg-slate-950/60">
-                    {backupStatus.backups.map((b) => (
-                      <div
-                        key={b.filename}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 gap-2 hover:bg-slate-100/50 dark:hover:bg-white/[0.02] transition"
-                      >
-                        <div className="flex items-center gap-2 overflow-hidden">
-                          <FolderArchive className="w-4 h-4 text-cyan-500 shrink-0" />
-                          <div className="truncate">
-                            <span className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate block">
-                              {b.filename}
-                            </span>
-                            <span className="text-[10px] text-slate-400">
-                              {new Date(b.createdAt).toLocaleString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
-                          {b.isLatest && (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
-                              Latest
-                            </span>
-                          )}
-                          {b.driveUploaded && b.localAvailable !== false ? (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
-                              Local + Drive
-                            </span>
-                          ) : b.driveUploaded ? (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
-                              Drive Cloud
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
-                          <span className="text-xs font-mono text-slate-600 dark:text-slate-300 font-bold">
-                            {storageUnitMode === 'GB'
-                              ? `${(b.sizeBytes / (1024 * 1024 * 1024)).toFixed(4)} GB`
-                              : `${b.sizeMB} MB`}
-                          </span>
-
-                          {b.driveWebViewLink ? (
-                            <a
-                              href={b.driveWebViewLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition cursor-pointer border border-indigo-500/20"
-                              title="Open Archive in Google Drive"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Drive ↗</span>
-                            </a>
-                          ) : googleDriveFolderId ? (
-                            <a
-                              href={
-                                googleDriveFolderId.startsWith('http')
-                                  ? googleDriveFolderId
-                                  : `https://drive.google.com/drive/folders/${googleDriveFolderId}`
-                              }
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition cursor-pointer border border-indigo-500/20"
-                              title="Open Google Drive Backup Folder"
-                            >
-                              <Cloud className="w-3.5 h-3.5" />
-                              <span>Drive Folder ↗</span>
-                            </a>
-                          ) : null}
-
-                          {b.localAvailable !== false && (
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadBackup(b.filename)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition cursor-pointer border border-cyan-500/20"
-                              title="Download backup archive (.zip)"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download</span>
-                            </button>
-                          )}
+                return (
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-700 dark:text-[#94A3B8]">
+                          Backup Archives ({filteredBackups.length} of max {retentionCopies}):
+                        </span>
+                        <div className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-white/[0.05] p-0.5 text-[10px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => setBackupTypeFilter('all')}
+                            className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                              backupTypeFilter === 'all'
+                                ? 'bg-cyan-500 text-slate-950'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            All ({backupStatus.backups.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBackupTypeFilter('manual')}
+                            className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                              backupTypeFilter === 'manual'
+                                ? 'bg-amber-500 text-slate-950'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Manual ({manualCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBackupTypeFilter('auto')}
+                            className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                              backupTypeFilter === 'auto'
+                                ? 'bg-violet-500 text-white'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Auto ({autoCount})
+                          </button>
                         </div>
                       </div>
-                    ))}
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        Timezone: {timezone || 'Asia/Kolkata'} (./backups)
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-200/60 dark:divide-white/5 rounded-xl border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white dark:bg-slate-950/60">
+                      {filteredBackups.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-500">
+                          No {backupTypeFilter === 'auto' ? 'automatic scheduled' : 'manual'} backups found yet.
+                        </div>
+                      ) : (
+                        filteredBackups.map((b) => (
+                          <div
+                            key={b.filename}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 gap-2 hover:bg-slate-100/50 dark:hover:bg-white/[0.02] transition"
+                          >
+                            <div className="flex items-center gap-2 overflow-hidden flex-wrap sm:flex-nowrap">
+                              <FolderArchive className="w-4 h-4 text-cyan-500 shrink-0" />
+                              <div className="min-w-0 truncate">
+                                <span className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate block">
+                                  {b.filename}
+                                </span>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                                  {new Date(b.createdAt).toLocaleString('en-IN', {
+                                    timeZone: timezone || 'Asia/Kolkata',
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit',
+                                    hour12: true,
+                                  })}
+                                </span>
+                              </div>
+                              {b.triggerType === 'auto' ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/25 shrink-0"
+                                  title="Automatic Scheduled Cron Backup"
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  <span>Auto</span>
+                                </span>
+                              ) : b.triggerType === 'manual' ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 shrink-0"
+                                  title="Manual On-Demand Backup"
+                                >
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  <span>Manual</span>
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-400 shrink-0">
+                                  Archive
+                                </span>
+                              )}
+                              {b.isLatest && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
+                                  Latest
+                                </span>
+                              )}
+                              {b.driveUploaded && b.localAvailable !== false ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                                  Local + Drive
+                                </span>
+                              ) : b.driveUploaded ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                                  Drive Cloud
+                                </span>
+                              ) : null}
+                            </div>
+
+                            <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
+                              <span className="text-xs font-mono text-slate-600 dark:text-slate-300 font-bold">
+                                {storageUnitMode === 'GB'
+                                  ? `${(b.sizeBytes / (1024 * 1024 * 1024)).toFixed(4)} GB`
+                                  : `${b.sizeMB} MB`}
+                              </span>
+
+                              {b.driveWebViewLink ? (
+                                <a
+                                  href={b.driveWebViewLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition cursor-pointer border border-indigo-500/20"
+                                  title="Open Archive in Google Drive"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Drive ↗</span>
+                                </a>
+                              ) : googleDriveFolderId ? (
+                                <a
+                                  href={
+                                    googleDriveFolderId.startsWith('http')
+                                      ? googleDriveFolderId
+                                      : `https://drive.google.com/drive/folders/${googleDriveFolderId}`
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition cursor-pointer border border-indigo-500/20"
+                                  title="Open Google Drive Backup Folder"
+                                >
+                                  <Cloud className="w-3.5 h-3.5" />
+                                  <span>Drive Folder ↗</span>
+                                </a>
+                              ) : null}
+
+                              {b.localAvailable !== false && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadBackup(b.filename)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition cursor-pointer border border-cyan-500/20"
+                                  title="Download backup archive (.zip)"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </div>

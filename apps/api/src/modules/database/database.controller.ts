@@ -41,7 +41,7 @@ export class DatabaseController {
 
   createBackup = async (_req: Request, res: Response): Promise<void> => {
     try {
-      const record = await this.service.createBackup();
+      const record = await this.service.createBackup('manual');
       const driveSuffix = record.driveUploaded
         ? ' and uploaded to Google Drive!'
         : record.driveError
@@ -50,7 +50,7 @@ export class DatabaseController {
       res.status(201).json({
         success: true,
         data: record,
-        message: `Database backup created (${record.sizeMB} MB, ${record.documentCount} documents)${driveSuffix}`,
+        message: `Manual database backup created (${record.sizeMB} MB, ${record.documentCount} documents)${driveSuffix}`,
       });
     } catch (err: unknown) {
       const error = err as { status?: number; code?: string; message?: string };

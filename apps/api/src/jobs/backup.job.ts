@@ -34,9 +34,10 @@ export function startBackupCron(): cron.ScheduledTask {
         }
 
         logger.info('Backup interval elapsed; generating automated database backup...');
-        const record = await databaseService.createBackup();
+        const record = await databaseService.createBackup('auto');
         logger.info({
           msg: 'Automated database backup completed successfully',
+          triggerType: record.triggerType,
           filename: record.filename,
           sizeMB: record.sizeMB,
         });

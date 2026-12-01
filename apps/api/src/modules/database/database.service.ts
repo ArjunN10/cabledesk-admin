@@ -2,11 +2,77 @@ import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
 import { databaseRepository, type DatabaseRepository } from './database.repository.js';
-import type { DatabaseStats, BackupStatus, BackupRecord } from './database.types.js';
+import type { DatabaseStats, BackupStatus, BackupRecord, BackupTriggerType } from './database.types.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { googleDriveService } from '../../config/drive.js';
 import { AppError } from '../../core/errors/app-error.js';
+
+function formatIstTimestampForFilename(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  const hour = get('hour') === '24' ? '00' : get('hour');
+  const ms = String(date.getMilliseconds()).padStart(3, '0');
+  return `${get('year')}-${get('month')}-${get('day')}_${hour}-${get('minute')}-${get('second')}-${ms}_IST`;
+}
+
+function formatReadableIstDateTime(date: Date): string {
+  return `${date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  })} IST`;
+}
+
+export function parseBackupFilenameMetadata(filename: string): {
+  triggerType: BackupTriggerType;
+  createdAt?: string;
+} {
+  // New IST format: cabledesk-backup_2026-12-01_22-10-50-123_IST_manual.zip
+  const istMatch = filename.match(
+    /^cabledesk-backup_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{3})_IST_(auto|manual)\.zip$/
+  );
+  if (istMatch) {
+    const [, y, mo, d, h, mi, s, ms, tag] = istMatch;
+    const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}+05:30`);
+    return {
+      triggerType: tag as 'auto' | 'manual',
+      createdAt: Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString(),
+    };
+  }
+
+  // Legacy ISO UTC format: cabledesk-backup_2026-12-01T15-31-00-123Z.zip
+  const isoMatch = filename.match(
+    /^cabledesk-backup_(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z(?:_(auto|manual))?\.zip$/
+  );
+  if (isoMatch) {
+    const [, y, mo, d, h, mi, s, ms, tag] = isoMatch;
+    const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`);
+    return {
+      triggerType: (tag as 'auto' | 'manual' | undefined) || 'legacy',
+      createdAt: Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString(),
+    };
+  }
+
+  if (filename.includes('_auto')) return { triggerType: 'auto' };
+  if (filename.includes('_manual')) return { triggerType: 'manual' };
+  return { triggerType: 'legacy' };
+}
 
 export class DatabaseService {
   constructor(private readonly repo: DatabaseRepository = databaseRepository) {}
@@ -118,11 +184,17 @@ export class DatabaseService {
     for (const filename of files) {
       const filePath = path.join(backupDir, filename);
       const stat = fs.statSync(filePath);
+      const parsedMeta = parseBackupFilenameMetadata(filename);
+      const createdIso =
+        parsedMeta.createdAt ||
+        (stat.mtime && stat.mtime.getTime() > 0 ? stat.mtime.toISOString() : stat.birthtime.toISOString());
+
       backupMap.set(filename, {
         filename,
+        triggerType: parsedMeta.triggerType,
         sizeBytes: stat.size,
         sizeMB: Number((stat.size / (1024 * 1024)).toFixed(2)),
-        createdAt: stat.birthtime.toISOString(),
+        createdAt: createdIso,
         isLatest: false,
         localAvailable: true,
       });
@@ -136,6 +208,7 @@ export class DatabaseService {
     if (settings.googleDriveEnabled && hasDriveCreds) {
       const driveFiles = await googleDriveService.listBackups(targetFolder, retentionCopies);
       for (const df of driveFiles) {
+        const parsedMeta = parseBackupFilenameMetadata(df.filename);
         const existing = backupMap.get(df.filename);
         if (existing) {
           existing.driveFileId = df.fileId;
@@ -144,9 +217,10 @@ export class DatabaseService {
         } else {
           backupMap.set(df.filename, {
             filename: df.filename,
+            triggerType: parsedMeta.triggerType,
             sizeBytes: df.sizeBytes,
             sizeMB: Number((df.sizeBytes / (1024 * 1024)).toFixed(2)),
-            createdAt: df.createdAt,
+            createdAt: parsedMeta.createdAt || df.createdAt,
             isLatest: false,
             localAvailable: false,
             driveFileId: df.fileId,
@@ -186,12 +260,17 @@ export class DatabaseService {
     };
   }
 
-  async createBackup(): Promise<BackupRecord> {
+  async createBackup(triggerType: 'auto' | 'manual' = 'manual'): Promise<BackupRecord> {
     const backupDir = this.getBackupDir();
     const settings = await this.repo.getSettings();
     const collections = await this.repo.listCollections();
+    const now = new Date();
 
-    logger.info({ msg: 'Starting full database backup generation...', collectionsCount: collections.length });
+    logger.info({
+      msg: 'Starting full database backup generation...',
+      triggerType,
+      collectionsCount: collections.length,
+    });
 
     const zip = new AdmZip();
     let totalDocuments = 0;
@@ -207,11 +286,14 @@ export class DatabaseService {
       }
     }
 
-    // Add manifest
+    // Add manifest with exact timestamp and trigger type
     const manifest = {
-      app: env.APP_NAME || 'CableDesk CRM',
+      app: env.APP_NAME || 'Digital Cable Vision',
       version: '0.1.0',
-      createdAt: new Date().toISOString(),
+      triggerType,
+      createdAt: now.toISOString(),
+      createdAtIST: formatReadableIstDateTime(now),
+      timezone: settings.timezone || 'Asia/Kolkata',
       collectionsCount: collections.length,
       documentCount: totalDocuments,
       database: 'cabledesk',
@@ -219,9 +301,8 @@ export class DatabaseService {
     };
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'));
 
-    const now = new Date();
-    const timestampStr = now.toISOString().replace(/[:.]/g, '-');
-    const filename = `cabledesk-backup_${timestampStr}.zip`;
+    const timestampStr = formatIstTimestampForFilename(now);
+    const filename = `cabledesk-backup_${timestampStr}_${triggerType}.zip`;
     const fullPath = path.join(backupDir, filename);
 
     zip.writeZip(fullPath);
@@ -229,6 +310,7 @@ export class DatabaseService {
 
     logger.info({
       msg: 'Database backup successfully created',
+      triggerType,
       filename,
       sizeBytes: stat.size,
       totalDocuments,
@@ -238,10 +320,13 @@ export class DatabaseService {
       const files = fs
         .readdirSync(backupDir)
         .filter((f) => f.startsWith('cabledesk-backup_') && f.endsWith('.zip'))
-        .map((f) => ({
-          name: f,
-          time: fs.statSync(path.join(backupDir, f)).birthtime.getTime(),
-        }))
+        .map((f) => {
+          const parsedMeta = parseBackupFilenameMetadata(f);
+          const time = parsedMeta.createdAt
+            ? new Date(parsedMeta.createdAt).getTime()
+            : fs.statSync(path.join(backupDir, f)).mtimeMs;
+          return { name: f, time };
+        })
         .sort((a, b) => b.time - a.time);
 
       if (files.length <= maxCopies) return;
@@ -301,6 +386,7 @@ export class DatabaseService {
 
     return {
       filename,
+      triggerType,
       sizeBytes: stat.size,
       sizeMB: Number((stat.size / (1024 * 1024)).toFixed(2)),
       createdAt: now.toISOString(),
