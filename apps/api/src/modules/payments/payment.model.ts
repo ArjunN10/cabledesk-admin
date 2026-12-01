@@ -88,6 +88,7 @@ const PaymentSchema = new Schema<PaymentDocument>(
 
 PaymentSchema.index({ clientId: 1, collectedAt: -1 });
 PaymentSchema.index({ agentId: 1, collectedAt: -1 });
+PaymentSchema.index({ status: 1, collectedAt: -1, clientId: 1 });
 
 export const PaymentModel = mongoose.model<PaymentDocument>('Payment', PaymentSchema);
 

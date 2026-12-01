@@ -72,25 +72,61 @@ export const AddRemarkSchema = z.object({
   text: z.string().trim().min(1, 'Remark cannot be empty'),
 });
 
-export const ClientListQuerySchema = z.object({
-  q: z.string().optional(),
-  status: z.nativeEnum(ClientStatus).optional(),
-  collectionType: z.nativeEnum(CollectionType).optional(),
-  assignedAgentId: z.string().optional(),
-  paymentState: z.string().optional(),
-  page: z
-    .string()
-    .optional()
-    .transform((v) => (v ? parseInt(v, 10) : 1))
-    .pipe(z.number().int().min(1)),
-  limit: z
-    .string()
-    .optional()
-    .transform((v) => (v ? parseInt(v, 10) : 20))
-    .pipe(z.number().int().min(1).max(100)),
-  sortBy: z.string().optional(),
-  sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
-});
+export const CLIENT_SORT_FIELDS = [
+  'name',
+  'clientCode',
+  'outstandingBalanceMinor',
+  'monthlyAmountMinor',
+  'walletBalanceMinor',
+  'createdAt',
+  'activationDate',
+  'periodCollectedMinor',
+  'lastCollectedAt',
+] as const;
+
+export const ClientListQuerySchema = z
+  .object({
+    q: z.string().optional(),
+    status: z.nativeEnum(ClientStatus).optional(),
+    serviceType: z.nativeEnum(ServiceType).optional(),
+    collectionType: z.nativeEnum(CollectionType).optional(),
+    assignedAgentId: z.string().optional(),
+    paymentState: z.enum(['ALL', 'DUE', 'PAID', 'WALLET']).optional(),
+    collectionFrom: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || !Number.isNaN(Date.parse(v)), 'Invalid collectionFrom date'),
+    collectionTo: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || !Number.isNaN(Date.parse(v)), 'Invalid collectionTo date'),
+    page: z
+      .string()
+      .optional()
+      .transform((v) => (v ? parseInt(v, 10) : 1))
+      .pipe(z.number().int().min(1)),
+    limit: z
+      .string()
+      .optional()
+      .transform((v) => (v ? parseInt(v, 10) : 20))
+      .pipe(z.number().int().min(1).max(500)),
+    sortBy: z.enum(CLIENT_SORT_FIELDS).optional().default('createdAt'),
+    sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+  })
+  .refine(
+    (data) => {
+      if (data.collectionFrom && data.collectionTo) {
+        return Date.parse(data.collectionFrom) <= Date.parse(data.collectionTo);
+      }
+      return true;
+    },
+    {
+      message: 'collectionFrom date must be before or equal to collectionTo date',
+      path: ['collectionFrom'],
+    }
+  );
 
 export const Client360QuerySchema = z.object({
   year: z

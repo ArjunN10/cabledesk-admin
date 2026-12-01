@@ -181,6 +181,10 @@ const ClientSchema = new Schema<ClientDocument>(
 ClientSchema.index({ name: 'text', phone: 'text', clientCode: 'text' });
 ClientSchema.index({ status: 1, assignedAgentId: 1 });
 ClientSchema.index({ collectionType: 1, assignedAgentId: 1, status: 1 });
+ClientSchema.index({ name: 1 });
+ClientSchema.index({ outstandingBalanceMinor: -1 });
+ClientSchema.index({ monthlyAmountMinor: -1 });
+ClientSchema.index({ createdAt: -1 });
 
 export const ClientModel = mongoose.model<ClientDocument>('Client', ClientSchema);
 

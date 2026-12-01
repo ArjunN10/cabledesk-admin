@@ -7,6 +7,7 @@ import { UserModel } from '../users/user.model.js';
 import { ServiceModel } from '../services/service.model.js';
 import { ProviderModel } from '../providers/provider.model.js';
 import { PlanModel } from '../plans/plan.model.js';
+import { PaymentModel } from '../payments/payment.model.js';
 import { hashPassword } from '../../core/security/password.js';
 import {
   UserRole,
@@ -15,6 +16,7 @@ import {
   SuspensionType,
   ServiceType,
   PaymentMethod,
+  PaymentStatus,
   CollectionType,
 } from '@cabledesk/shared';
 
@@ -374,5 +376,183 @@ describe('Client Management & 360 View Integration Tests', () => {
       .get(`/api/v1/clients/${client2Id}`)
       .set('Authorization', `Bearer ${agentToken}`);
     expect(get2Res.status).toBe(403);
+  });
+
+  it('should sort clients in ascending and descending order by name and outstandingBalanceMinor', async () => {
+    const cAlphaRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Alpha Cable',
+        address: 'Lane 1',
+        phone: '9800000001',
+        monthlyAmountMinor: 30000,
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId, amountMinor: 30000 }],
+      });
+    expect(cAlphaRes.status).toBe(201);
+
+    const cZetaRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'zeta Broadband',
+        address: 'Lane 2',
+        phone: '9800000002',
+        monthlyAmountMinor: 80000,
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId, amountMinor: 80000 }],
+      });
+    expect(cZetaRes.status).toBe(201);
+
+    // Name Ascending (case-insensitive)
+    const ascRes = await request(app)
+      .get('/api/v1/clients?sortBy=name&sortOrder=asc')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(ascRes.status).toBe(200);
+    const ascNames = (ascRes.body as { data: Array<{ name: string }> }).data.map((c) => c.name);
+    expect(ascNames).toEqual(['Alpha Cable', 'zeta Broadband']);
+
+    // Name Descending
+    const descRes = await request(app)
+      .get('/api/v1/clients?sortBy=name&sortOrder=desc')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(descRes.status).toBe(200);
+    const descNames = (descRes.body as { data: Array<{ name: string }> }).data.map((c) => c.name);
+    expect(descNames).toEqual(['zeta Broadband', 'Alpha Cable']);
+
+    // Monthly Amount Descending
+    const feeDescRes = await request(app)
+      .get('/api/v1/clients?sortBy=monthlyAmountMinor&sortOrder=desc')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(feeDescRes.status).toBe(200);
+    const feeDescNames = (feeDescRes.body as { data: Array<{ name: string }> }).data.map((c) => c.name);
+    expect(feeDescNames).toEqual(['zeta Broadband', 'Alpha Cable']);
+  });
+
+  it('should filter clients by From-To collection date range and ignore voided/out-of-range payments', async () => {
+    const c1Res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'In-Range Payer A',
+        address: 'Street A',
+        phone: '9811000001',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const c1Id = (c1Res.body as { data: { _id: string } }).data._id;
+
+    const c2Res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'In-Range Payer B',
+        address: 'Street B',
+        phone: '9811000002',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const c2Id = (c2Res.body as { data: { _id: string } }).data._id;
+
+    const c3Res = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Out-Of-Range & Void Payer C',
+        address: 'Street C',
+        phone: '9811000003',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    const c3Id = (c3Res.body as { data: { _id: string } }).data._id;
+
+    // Payments in Nov 10 - Nov 20 window vs outside
+    await PaymentModel.create([
+      {
+        receiptNo: 'RCP-TEST-1',
+        clientId: c1Id,
+        agentId,
+        amountReceivedMinor: 40000,
+        method: PaymentMethod.CASH,
+        collectedAt: new Date('2026-11-12T10:00:00.000+05:30'),
+        targetMonth: { year: 2026, month: 11 },
+        status: PaymentStatus.POSTED,
+        idempotencyKey: randomUUID(),
+      },
+      {
+        receiptNo: 'RCP-TEST-2',
+        clientId: c1Id,
+        agentId,
+        amountReceivedMinor: 25000,
+        method: PaymentMethod.UPI,
+        collectedAt: new Date('2026-11-18T18:30:00.000+05:30'),
+        targetMonth: { year: 2026, month: 11 },
+        status: PaymentStatus.POSTED,
+        idempotencyKey: randomUUID(),
+      },
+      {
+        receiptNo: 'RCP-TEST-3',
+        clientId: c2Id,
+        agentId,
+        amountReceivedMinor: 90000,
+        method: PaymentMethod.CASH,
+        collectedAt: new Date('2026-11-15T12:00:00.000+05:30'),
+        targetMonth: { year: 2026, month: 11 },
+        status: PaymentStatus.POSTED,
+        idempotencyKey: randomUUID(),
+      },
+      // Out of range (Oct)
+      {
+        receiptNo: 'RCP-TEST-4',
+        clientId: c3Id,
+        agentId,
+        amountReceivedMinor: 50000,
+        method: PaymentMethod.CASH,
+        collectedAt: new Date('2026-10-25T12:00:00.000+05:30'),
+        targetMonth: { year: 2026, month: 10 },
+        status: PaymentStatus.POSTED,
+        idempotencyKey: randomUUID(),
+      },
+      // Voided inside Nov range
+      {
+        receiptNo: 'RCP-TEST-5',
+        clientId: c3Id,
+        agentId,
+        amountReceivedMinor: 75000,
+        method: PaymentMethod.CASH,
+        collectedAt: new Date('2026-11-14T12:00:00.000+05:30'),
+        targetMonth: { year: 2026, month: 11 },
+        status: PaymentStatus.VOIDED,
+        idempotencyKey: randomUUID(),
+      },
+    ]);
+
+    const res = await request(app)
+      .get(
+        '/api/v1/clients?collectionFrom=2026-11-10&collectionTo=2026-11-20&sortBy=periodCollectedMinor&sortOrder=desc'
+      )
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      data: Array<{ _id: string; name: string; periodCollectedMinor: number; periodPaymentsCount: number }>;
+      summary: { periodCollectedTotalMinor: number; periodPaymentsTotalCount: number; dateFilterActive: boolean };
+    };
+
+    expect(body.data.map((c) => c._id)).toEqual([c2Id, c1Id]);
+    expect(body.data[0]?.periodCollectedMinor).toBe(90000);
+    expect(body.data[1]?.periodCollectedMinor).toBe(65000);
+    expect(body.data[1]?.periodPaymentsCount).toBe(2);
+    expect(body.summary.dateFilterActive).toBe(true);
+    expect(body.summary.periodCollectedTotalMinor).toBe(155000);
+    expect(body.summary.periodPaymentsTotalCount).toBe(3);
+
+    // Ascending order by collected amount
+    const ascRes = await request(app)
+      .get(
+        '/api/v1/clients?collectionFrom=2026-11-10&collectionTo=2026-11-20&sortBy=periodCollectedMinor&sortOrder=asc'
+      )
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(ascRes.status).toBe(200);
+    expect((ascRes.body as { data: Array<{ _id: string }> }).data.map((c) => c._id)).toEqual([
+      c1Id,
+      c2Id,
+    ]);
   });
 });

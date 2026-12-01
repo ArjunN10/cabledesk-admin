@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
@@ -41,11 +41,53 @@ import {
   Globe,
   UserCheck,
   Filter,
-  SlidersHorizontal,
   ChevronDown,
   RotateCcw,
   X,
+  Calendar,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpNarrowWide,
+  ArrowDownWideNarrow,
 } from 'lucide-react';
+
+type ClientSortField =
+  | 'createdAt'
+  | 'name'
+  | 'clientCode'
+  | 'outstandingBalanceMinor'
+  | 'monthlyAmountMinor'
+  | 'walletBalanceMinor'
+  | 'periodCollectedMinor'
+  | 'lastCollectedAt';
+
+function toLocalDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function toBoundaryIso(dateStr: string, bound: 'start' | 'end'): string {
+  const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return dateStr;
+  const date =
+    bound === 'start'
+      ? new Date(y, m - 1, d, 0, 0, 0, 0)
+      : new Date(y, m - 1, d, 23, 59, 59, 999);
+  return date.toISOString();
+}
+
+function formatReadableDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return dateStr;
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 function WhatsAppIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
   return (
@@ -70,18 +112,68 @@ export default function ClientsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DUE' | 'PAID' | 'WALLET'>('ALL');
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<'ALL' | ServiceType>('ALL');
   const [collectionTypeFilter, setCollectionTypeFilter] = useState<'ALL' | 'AGENT' | 'ONLINE'>('ALL');
+  const [sortBy, setSortBy] = useState<ClientSortField>('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [collectionFrom, setCollectionFrom] = useState<string>('');
+  const [collectionTo, setCollectionTo] = useState<string>('');
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
+
+  const isDateRangeActive = Boolean(collectionFrom || collectionTo);
+  const showPeriodColumn =
+    isDateRangeActive || sortBy === 'periodCollectedMinor' || sortBy === 'lastCollectedAt';
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (serviceCategoryFilter !== 'ALL') count++;
     if (collectionTypeFilter !== 'ALL') count++;
+    if (isDateRangeActive) count++;
     return count;
-  }, [serviceCategoryFilter, collectionTypeFilter]);
+  }, [serviceCategoryFilter, collectionTypeFilter, isDateRangeActive]);
 
   const handleClearFilters = () => {
     setServiceCategoryFilter('ALL');
     setCollectionTypeFilter('ALL');
+    setCollectionFrom('');
+    setCollectionTo('');
+    setSortBy('createdAt');
+    setSortOrder('desc');
+    setCurrentPage(1);
+  };
+
+  const handleClearDateRange = () => {
+    setCollectionFrom('');
+    setCollectionTo('');
+    setCurrentPage(1);
+  };
+
+  const handleApplyDatePreset = (preset: 'today' | '7d' | 'month' | 'lastMonth') => {
+    const now = new Date();
+    let fromDate: Date;
+    let toDate: Date = now;
+
+    if (preset === 'today') {
+      fromDate = now;
+    } else if (preset === '7d') {
+      fromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    } else if (preset === 'month') {
+      fromDate = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else {
+      fromDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      toDate = new Date(now.getFullYear(), now.getMonth(), 0);
+    }
+
+    setCollectionFrom(toLocalDateInputValue(fromDate));
+    setCollectionTo(toLocalDateInputValue(toDate));
+    setCurrentPage(1);
+  };
+
+  const handleSortHeaderClick = (field: ClientSortField) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder(field === 'name' || field === 'clientCode' ? 'asc' : 'desc');
+    }
     setCurrentPage(1);
   };
 
@@ -124,17 +216,38 @@ export default function ClientsPage() {
     }
   }, [router]);
 
-  const fetchClients = async () => {
+  const fetchClients = useCallback(async () => {
     setIsLoading(true);
     try {
+      const params = new URLSearchParams();
+      params.set('limit', '500');
+      params.set('sortBy', sortBy);
+      params.set('sortOrder', sortOrder);
+      if (collectionFrom) {
+        params.set('collectionFrom', toBoundaryIso(collectionFrom, 'start'));
+      }
+      if (collectionTo) {
+        params.set('collectionTo', toBoundaryIso(collectionTo, 'end'));
+      }
+
       const [clientRes, settingsRes] = await Promise.allSettled([
-        apiClient<CollectionClient[]>('/api/v1/clients?limit=100'),
-        apiClient<{ reminderTemplates?: ReminderTemplatesConfig; businessName?: string }>('/api/v1/settings'),
+        apiClient<CollectionClient[]>(`/api/v1/clients?${params.toString()}`),
+        settings
+          ? Promise.resolve({ success: true, data: settings })
+          : apiClient<{ reminderTemplates?: ReminderTemplatesConfig; businessName?: string }>('/api/v1/settings'),
       ]);
+
       if (clientRes.status === 'fulfilled' && clientRes.value?.data) {
         setClients(clientRes.value.data);
+      } else if (clientRes.status === 'rejected') {
+        const msg =
+          clientRes.reason instanceof Error
+            ? clientRes.reason.message
+            : 'Failed to load client records';
+        toast.error(msg);
       }
-      if (settingsRes.status === 'fulfilled' && settingsRes.value?.data) {
+
+      if (!settings && settingsRes.status === 'fulfilled' && settingsRes.value?.data) {
         setSettings(settingsRes.value.data);
       }
     } catch {
@@ -142,13 +255,13 @@ export default function ClientsPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [sortBy, sortOrder, collectionFrom, collectionTo, settings]);
 
   useEffect(() => {
     if (user) {
       void fetchClients();
     }
-  }, [user]);
+  }, [user, fetchClients]);
 
   const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
 
@@ -167,9 +280,9 @@ export default function ClientsPage() {
     };
   }, [clients]);
 
-  // Filter clients
+  // Filter and deterministically sort clients
   const filteredClients = useMemo(() => {
-    return clients.filter((client) => {
+    const filtered = clients.filter((client) => {
       // Search query filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -223,7 +336,64 @@ export default function ClientsPage() {
 
       return true;
     });
-  }, [clients, searchQuery, statusFilter, serviceCategoryFilter, collectionTypeFilter]);
+
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'name') {
+        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) * dir;
+      }
+      if (sortBy === 'clientCode') {
+        return a.clientCode.localeCompare(b.clientCode, undefined, { numeric: true, sensitivity: 'base' }) * dir;
+      }
+      if (sortBy === 'outstandingBalanceMinor') {
+        const diff = (a.outstandingBalanceMinor || 0) - (b.outstandingBalanceMinor || 0);
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'monthlyAmountMinor') {
+        const diff = (a.monthlyAmountMinor || 0) - (b.monthlyAmountMinor || 0);
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'walletBalanceMinor') {
+        const diff = (a.walletBalanceMinor || 0) - (b.walletBalanceMinor || 0);
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'periodCollectedMinor') {
+        const diff = (a.periodCollectedMinor || 0) - (b.periodCollectedMinor || 0);
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'lastCollectedAt') {
+        const tA = a.lastCollectedAt ? new Date(a.lastCollectedAt).getTime() : 0;
+        const tB = b.lastCollectedAt ? new Date(b.lastCollectedAt).getTime() : 0;
+        return tA !== tB ? (tA - tB) * dir : a.name.localeCompare(b.name);
+      }
+      // createdAt default
+      const cA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const cB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return cA !== cB ? (cA - cB) * dir : a.name.localeCompare(b.name);
+    });
+  }, [
+    clients,
+    searchQuery,
+    statusFilter,
+    serviceCategoryFilter,
+    collectionTypeFilter,
+    sortBy,
+    sortOrder,
+  ]);
+
+  const periodTotals = useMemo(() => {
+    let totalCollectedMinor = 0;
+    let totalReceiptsCount = 0;
+    for (const c of filteredClients) {
+      totalCollectedMinor += c.periodCollectedMinor || 0;
+      totalReceiptsCount += c.periodPaymentsCount || 0;
+    }
+    return {
+      totalCollectedMinor,
+      totalReceiptsCount,
+      matchingClientsCount: filteredClients.length,
+    };
+  }, [filteredClients]);
 
   // Paginated clients slice
   const paginatedClients = useMemo(() => {
@@ -497,6 +667,171 @@ export default function ClientsPage() {
             </div>
           </div>
 
+          {/* Sort Order (Asc/Desc) + Collection Date Range (From - To) Row */}
+          <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            {/* Sort By + Ascending/Descending Toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+                <ArrowUpDown className="w-3 h-3 text-cyan-500" />
+                <span>Sort:</span>
+              </span>
+
+              <div className="relative min-w-[165px] flex-1 sm:flex-initial">
+                <select
+                  value={sortBy}
+                  onChange={(e) => {
+                    const nextField = e.target.value as ClientSortField;
+                    setSortBy(nextField);
+                    if (nextField === 'name' || nextField === 'clientCode') {
+                      setSortOrder('asc');
+                    }
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Sort clients by"
+                  className="w-full px-3 py-1.5 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
+                >
+                  <option value="createdAt">Joined Date</option>
+                  <option value="name">Client Name</option>
+                  <option value="clientCode">Client Code</option>
+                  <option value="outstandingBalanceMinor">Pending Dues</option>
+                  <option value="monthlyAmountMinor">Monthly Tariff</option>
+                  <option value="walletBalanceMinor">Advance Wallet</option>
+                  <option value="periodCollectedMinor">Collection Amount</option>
+                  <option value="lastCollectedAt">Last Collection Date</option>
+                </select>
+                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              </div>
+
+              <div className="inline-flex items-center rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortOrder('asc');
+                    setCurrentPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                    sortOrder === 'asc'
+                      ? 'bg-cyan-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Ascending order (A-Z, Lowest to Highest, Oldest to Newest)"
+                >
+                  <ArrowUpNarrowWide className="w-3.5 h-3.5" />
+                  <span>Asc</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortOrder('desc');
+                    setCurrentPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                    sortOrder === 'desc'
+                      ? 'bg-cyan-500 text-slate-950 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                  title="Descending order (Z-A, Highest to Lowest, Newest to Oldest)"
+                >
+                  <ArrowDownWideNarrow className="w-3.5 h-3.5" />
+                  <span>Desc</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Collection From -> To Date Filter + Quick Presets */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+                <Calendar className="w-3 h-3 text-emerald-500" />
+                <span>Collection Period:</span>
+              </span>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1 shadow-xs">
+                  <span className="text-[10px] font-semibold text-slate-400">From</span>
+                  <input
+                    type="date"
+                    value={collectionFrom}
+                    max={collectionTo || undefined}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCollectionFrom(val);
+                      if (val && collectionTo && val > collectionTo) {
+                        setCollectionTo(val);
+                      }
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Collection from date"
+                    className="bg-transparent text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
+                  />
+                </div>
+
+                <span className="text-xs text-slate-400 font-bold">→</span>
+
+                <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1 shadow-xs">
+                  <span className="text-[10px] font-semibold text-slate-400">To</span>
+                  <input
+                    type="date"
+                    value={collectionTo}
+                    min={collectionFrom || undefined}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCollectionTo(val);
+                      if (val && collectionFrom && val < collectionFrom) {
+                        setCollectionFrom(val);
+                      }
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Collection to date"
+                    className="bg-transparent text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Quick Date Range Presets */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleApplyDatePreset('today')}
+                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyDatePreset('7d')}
+                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                >
+                  7 Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyDatePreset('month')}
+                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                >
+                  This Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyDatePreset('lastMonth')}
+                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                >
+                  Last Month
+                </button>
+                {isDateRangeActive && (
+                  <button
+                    type="button"
+                    onClick={handleClearDateRange}
+                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 flex items-center gap-0.5 transition cursor-pointer"
+                    title="Clear collection dates"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Expandable Filter Section (Minimalist, without redundant titles or labels) */}
           {isFilterPanelOpen && (
             <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200 space-y-2.5">
@@ -581,8 +916,50 @@ export default function ClientsPage() {
                       </button>
                     </span>
                   )}
+                  {isDateRangeActive && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      Collected:{' '}
+                      {collectionFrom ? formatReadableDate(collectionFrom) : 'Start'} →{' '}
+                      {collectionTo ? formatReadableDate(collectionTo) : 'Today'}
+                      <button
+                        type="button"
+                        onClick={handleClearDateRange}
+                        className="hover:text-rose-500 transition cursor-pointer"
+                        title="Remove date range filter"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Active Collection Period Summary Strip */}
+          {isDateRangeActive && (
+            <div className="pt-2.5 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>
+                    Collections: {collectionFrom ? formatReadableDate(collectionFrom) : 'Beginning'} –{' '}
+                    {collectionTo ? formatReadableDate(collectionTo) : 'Latest'}
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {periodTotals.matchingClientsCount} client{periodTotals.matchingClientsCount === 1 ? '' : 's'} •{' '}
+                  {periodTotals.totalReceiptsCount} receipt{periodTotals.totalReceiptsCount === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                  Period Total Collected:
+                </span>
+                <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                  <Money amountMinor={periodTotals.totalCollectedMinor} />
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -607,12 +984,87 @@ export default function ClientsPage() {
                   <thead className="border-b border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-[#94A3B8] uppercase text-[10px] tracking-wider">
                     <tr>
                       <th className="py-3 px-1.5 w-8 text-center font-bold whitespace-nowrap">#</th>
-                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Client</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortHeaderClick('name')}
+                          className="inline-flex items-center justify-center gap-1 hover:text-cyan-500 transition cursor-pointer uppercase font-bold"
+                          title="Sort by Client Name (Asc / Desc)"
+                        >
+                          <span>Client</span>
+                          {sortBy === 'name' ? (
+                            sortOrder === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-cyan-500" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-cyan-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 opacity-40" />
+                          )}
+                        </button>
+                      </th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Service & Provider</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">MAC ID</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Phone</th>
-                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Monthly Tariff</th>
-                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Balance Status</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortHeaderClick('monthlyAmountMinor')}
+                          className="inline-flex items-center justify-center gap-1 hover:text-cyan-500 transition cursor-pointer uppercase font-bold"
+                          title="Sort by Monthly Tariff (Asc / Desc)"
+                        >
+                          <span>Monthly Tariff</span>
+                          {sortBy === 'monthlyAmountMinor' ? (
+                            sortOrder === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-cyan-500" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-cyan-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 opacity-40" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortHeaderClick('outstandingBalanceMinor')}
+                          className="inline-flex items-center justify-center gap-1 hover:text-cyan-500 transition cursor-pointer uppercase font-bold"
+                          title="Sort by Balance / Pending Dues (Asc / Desc)"
+                        >
+                          <span>Balance Status</span>
+                          {sortBy === 'outstandingBalanceMinor' ? (
+                            sortOrder === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-cyan-500" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-cyan-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 opacity-40" />
+                          )}
+                        </button>
+                      </th>
+                      {showPeriodColumn && (
+                        <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleSortHeaderClick('periodCollectedMinor')}
+                            className="inline-flex items-center justify-center gap-1 hover:text-emerald-500 transition cursor-pointer uppercase font-bold"
+                            title="Sort by Collected Amount in Period (Asc / Desc)"
+                          >
+                            <span>{isDateRangeActive ? 'Collected (Period)' : 'Total Collected'}</span>
+                            {sortBy === 'periodCollectedMinor' ? (
+                              sortOrder === 'asc' ? (
+                                <ArrowUp className="w-3 h-3 text-emerald-500" />
+                              ) : (
+                                <ArrowDown className="w-3 h-3 text-emerald-500" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 opacity-40" />
+                            )}
+                          </button>
+                        </th>
+                      )}
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Account Status</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Collection Mode</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Actions</th>
@@ -760,6 +1212,31 @@ export default function ClientsPage() {
                               </div>
                             )}
                           </td>
+
+                          {/* Collected in Selected Period / All-Time */}
+                          {showPeriodColumn && (
+                            <td className="py-3 px-2 text-center whitespace-nowrap">
+                              {(client.periodCollectedMinor ?? 0) > 0 ? (
+                                <div className="flex flex-col items-center justify-center">
+                                  <div className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                    <Money amountMinor={client.periodCollectedMinor || 0} />
+                                  </div>
+                                  <span className="text-[9px] text-slate-500 dark:text-slate-400 font-medium">
+                                    {client.periodPaymentsCount || 1} receipt
+                                    {(client.periodPaymentsCount || 1) === 1 ? '' : 's'}
+                                    {client.lastCollectedAt
+                                      ? ` • ${new Date(client.lastCollectedAt).toLocaleDateString('en-IN', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                        })}`
+                                      : ''}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">₹0.00</span>
+                              )}
+                            </td>
+                          )}
 
                           {/* Account Status */}
                           <td className="py-3 px-2 text-center whitespace-nowrap">

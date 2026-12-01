@@ -46,13 +46,14 @@ export class ClientController {
         }),
       };
 
-      const { clients, total } = await clientService.listClients(filters);
+      const { clients, total, summary } = await clientService.listClients(filters);
       const limit = query.limit || 20;
       const totalPages = Math.ceil(total / limit) || 1;
 
       res.json({
         success: true,
         data: clients,
+        summary,
         meta: {
           page: query.page || 1,
           limit,

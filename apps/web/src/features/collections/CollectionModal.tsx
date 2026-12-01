@@ -65,6 +65,9 @@ export interface CollectionClient {
   monthlyAmountMinor: number;
   outstandingBalanceMinor: number;
   walletBalanceMinor: number;
+  periodCollectedMinor?: number;
+  periodPaymentsCount?: number;
+  lastCollectedAt?: string;
   createdAt?: string;
   notes?: string;
   collectionEditUnlock?: {

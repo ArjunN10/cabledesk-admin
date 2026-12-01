@@ -67,17 +67,37 @@ export interface AddRemarkInput {
   text: string;
 }
 
+export type ClientSortField =
+  | 'name'
+  | 'clientCode'
+  | 'outstandingBalanceMinor'
+  | 'monthlyAmountMinor'
+  | 'walletBalanceMinor'
+  | 'createdAt'
+  | 'activationDate'
+  | 'periodCollectedMinor'
+  | 'lastCollectedAt';
+
 export interface ClientListFilters {
   q?: string;
   status?: ClientStatus;
+  serviceType?: ServiceType;
   collectionType?: CollectionType;
   assignedAgentId?: string | null;
-  paymentState?: string;
+  paymentState?: 'ALL' | 'DUE' | 'PAID' | 'WALLET';
+  collectionFrom?: string;
+  collectionTo?: string;
   page?: number;
   limit?: number;
-  sortBy?: string;
+  sortBy?: ClientSortField;
   sortOrder?: 'asc' | 'desc';
   scopedAgentId?: Types.ObjectId;
+}
+
+export interface ClientListSummary {
+  periodCollectedTotalMinor: number;
+  periodPaymentsTotalCount: number;
+  dateFilterActive: boolean;
 }
 
 export interface MonthGridItem {
