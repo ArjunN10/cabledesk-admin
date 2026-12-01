@@ -99,10 +99,12 @@ interface BackupRecordData {
   sizeMB: number;
   createdAt: string;
   isLatest: boolean;
+  localAvailable?: boolean;
   documentCount?: number;
   collectionsCount?: number;
   driveFileId?: string;
   driveWebViewLink?: string;
+  driveUploaded?: boolean;
 }
 
 interface BackupStatusData {
@@ -516,6 +518,7 @@ export default function SettingsPage() {
           logo: logo.trim() || null,
         });
         toast.success('System settings & brand identity saved successfully!');
+        void fetchDbMetrics();
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to save settings';
@@ -1791,6 +1794,15 @@ export default function SettingsPage() {
                         </div>
                       </div>
                     )}
+
+                    {backupStatus &&
+                      (googleDriveEnabled !== (backupStatus.googleDriveEnabled ?? false) ||
+                        googleDriveFolderId.trim() !== (backupStatus.googleDriveFolderId ?? '').trim() ||
+                        deleteLocalAfterDriveUpload !== (backupStatus.deleteLocalAfterDriveUpload ?? false)) && (
+                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                          Unsaved Google Drive changes — click &quot;Save All Settings&quot; before running a manual or auto backup so the new folder/toggle is used.
+                        </div>
+                      )}
                   </div>
 
                   {/* Right Column: Google Service Account Sharing Identity */}
@@ -1905,6 +1917,15 @@ export default function SettingsPage() {
                               Latest
                             </span>
                           )}
+                          {b.driveUploaded && b.localAvailable !== false ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                              Local + Drive
+                            </span>
+                          ) : b.driveUploaded ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                              Drive Cloud
+                            </span>
+                          ) : null}
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
@@ -1942,15 +1963,17 @@ export default function SettingsPage() {
                             </a>
                           ) : null}
 
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadBackup(b.filename)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition cursor-pointer border border-cyan-500/20"
-                            title="Download backup archive (.zip)"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download</span>
-                          </button>
+                          {b.localAvailable !== false && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadBackup(b.filename)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/10 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-400 hover:text-white transition cursor-pointer border border-cyan-500/20"
+                              title="Download backup archive (.zip)"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}

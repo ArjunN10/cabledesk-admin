@@ -111,31 +111,61 @@ export class DatabaseService {
       Math.ceil((nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
     );
 
-    // Read existing backup files
+    // Read existing local backup files
     const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.zip'));
-    let totalBackupSizeBytes = 0;
+    const backupMap = new Map<string, BackupRecord>();
 
-    const backups: BackupRecord[] = files
-      .map((filename) => {
-        const filePath = path.join(backupDir, filename);
-        const stat = fs.statSync(filePath);
-        totalBackupSizeBytes += stat.size;
-        return {
-          filename,
-          sizeBytes: stat.size,
-          sizeMB: Number((stat.size / (1024 * 1024)).toFixed(2)),
-          createdAt: stat.birthtime.toISOString(),
-          isLatest: false,
-        };
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    if (backups.length > 0 && backups[0]) {
-      backups[0].isLatest = true;
+    for (const filename of files) {
+      const filePath = path.join(backupDir, filename);
+      const stat = fs.statSync(filePath);
+      backupMap.set(filename, {
+        filename,
+        sizeBytes: stat.size,
+        sizeMB: Number((stat.size / (1024 * 1024)).toFixed(2)),
+        createdAt: stat.birthtime.toISOString(),
+        isLatest: false,
+        localAvailable: true,
+      });
     }
 
     const hasDriveCreds = googleDriveService.hasCredentials();
     const authMode = googleDriveService.getAuthMode();
+    const targetFolder = settings.googleDriveFolderId || env.GOOGLE_DRIVE_FOLDER_ID;
+
+    // Merge remote Google Drive archives so cloud backups remain visible across restarts
+    if (settings.googleDriveEnabled && hasDriveCreds) {
+      const driveFiles = await googleDriveService.listBackups(targetFolder, retentionCopies);
+      for (const df of driveFiles) {
+        const existing = backupMap.get(df.filename);
+        if (existing) {
+          existing.driveFileId = df.fileId;
+          existing.driveWebViewLink = df.webViewLink;
+          existing.driveUploaded = true;
+        } else {
+          backupMap.set(df.filename, {
+            filename: df.filename,
+            sizeBytes: df.sizeBytes,
+            sizeMB: Number((df.sizeBytes / (1024 * 1024)).toFixed(2)),
+            createdAt: df.createdAt,
+            isLatest: false,
+            localAvailable: false,
+            driveFileId: df.fileId,
+            driveWebViewLink: df.webViewLink,
+            driveUploaded: true,
+          });
+        }
+      }
+    }
+
+    const backups: BackupRecord[] = Array.from(backupMap.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    const totalBackupSizeBytes = backups.reduce((sum, b) => sum + (b.localAvailable ? b.sizeBytes : 0), 0);
+
+    if (backups.length > 0 && backups[0]) {
+      backups[0].isLatest = true;
+    }
 
     return {
       backupIntervalMonths: intervalMonths,
@@ -146,7 +176,7 @@ export class DatabaseService {
       driveBackupEnabled: Boolean(settings.googleDriveEnabled && hasDriveCreds),
       authMode,
       googleDriveEnabled: settings.googleDriveEnabled ?? false,
-      googleDriveFolderId: settings.googleDriveFolderId || env.GOOGLE_DRIVE_FOLDER_ID,
+      googleDriveFolderId: targetFolder,
       googleDriveEmail: settings.googleDriveEmail,
       serviceAccountEmail: googleDriveService.getServiceAccountEmail(),
       deleteLocalAfterDriveUpload: settings.deleteLocalAfterDriveUpload ?? false,
@@ -275,6 +305,7 @@ export class DatabaseService {
       sizeMB: Number((stat.size / (1024 * 1024)).toFixed(2)),
       createdAt: now.toISOString(),
       isLatest: true,
+      localAvailable: true,
       documentCount: totalDocuments,
       collectionsCount: collections.length,
       driveFileId,

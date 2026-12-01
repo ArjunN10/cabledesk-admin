@@ -47,6 +47,7 @@ export interface BackupRecord {
   sizeMB: number;
   createdAt: string;
   isLatest: boolean;
+  localAvailable?: boolean;
   documentCount?: number;
   collectionsCount?: number;
   driveFileId?: string;

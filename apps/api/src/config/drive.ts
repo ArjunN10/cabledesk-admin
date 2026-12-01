@@ -306,6 +306,56 @@ export class GoogleDriveService {
   }
 
   /**
+   * Lists existing backup archives stored in the target Google Drive folder.
+   */
+  async listBackups(
+    rawFolderIdOrUrl?: string,
+    limit = 20
+  ): Promise<
+    Array<{
+      fileId: string;
+      filename: string;
+      sizeBytes: number;
+      createdAt: string;
+      webViewLink?: string;
+    }>
+  > {
+    const drive = this.getDriveClient();
+    if (!drive) return [];
+
+    const folderId = extractDriveFolderId(rawFolderIdOrUrl || env.GOOGLE_DRIVE_FOLDER_ID);
+
+    try {
+      const queryParts = ["name contains 'cabledesk-backup_'", 'trashed = false'];
+      if (folderId) {
+        queryParts.push(`'${folderId}' in parents`);
+      }
+
+      const listRes = await drive.files.list({
+        q: queryParts.join(' and '),
+        fields: 'files(id, name, size, createdTime, webViewLink)',
+        orderBy: 'createdTime desc',
+        pageSize: Math.min(50, Math.max(1, limit)),
+        supportsAllDrives: true,
+        includeItemsFromAllDrives: true,
+      });
+
+      return (listRes.data.files || [])
+        .filter((f) => Boolean(f.id && f.name))
+        .map((f) => ({
+          fileId: f.id!,
+          filename: f.name!,
+          sizeBytes: f.size ? parseInt(f.size, 10) : 0,
+          createdAt: f.createdTime || new Date().toISOString(),
+          webViewLink: f.webViewLink || undefined,
+        }));
+    } catch (err) {
+      logger.error({ err, folderId, msg: 'Failed to list Google Drive backups' });
+      return [];
+    }
+  }
+
+  /**
    * Prunes older backups on Google Drive to maintain retention limit.
    */
   async pruneDriveBackups(rawFolderIdOrUrl?: string, retentionCopies = 10): Promise<number> {
