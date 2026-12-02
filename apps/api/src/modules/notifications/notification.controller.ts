@@ -1,7 +1,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { notificationService } from './notification.service.js';
+import { notificationService, notificationBus } from './notification.service.js';
+import type { NotificationDocument } from './notification.model.js';
+import type { NotificationSettingsConfig } from '@cabledesk/shared';
 import { env } from '../../config/env.js';
 
 const SubscribePushSchema = z.object({
@@ -158,6 +160,91 @@ export class NotificationController {
       data: {
         publicKey: env.VAPID_PUBLIC_KEY || null,
       },
+    });
+  }
+
+  async sendTestNotification(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = new Types.ObjectId(req.user!.id);
+      const notification = await notificationService.sendTestNotification(userId);
+      res.json({
+        success: true,
+        data: notification,
+        message: 'Live test notification dispatched!',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async scanMonthEndPending(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await notificationService.checkMonthEndPendingCollections({ force: true });
+      res.json({
+        success: true,
+        data: result,
+        message:
+          result.pendingCount > 0
+            ? `Month-end pending alert created for ${result.pendingCount} uncollected client(s).`
+            : result.reason || 'All clients have cleared payments for the current month.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async streamNotifications(req: Request, res: Response): Promise<void> {
+    const userId = req.user!.id;
+    const role = req.user!.role;
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      const [unreadCount, notificationsConfig] = await Promise.all([
+        notificationService.getUnreadCount(new Types.ObjectId(userId), role),
+        notificationService.getEffectiveConfig(),
+      ]);
+      writeEvent('connected', { unreadCount, notificationsConfig });
+    } catch {
+      writeEvent('connected', { unreadCount: 0 });
+    }
+
+    const onNotification = (notification: NotificationDocument) => {
+      if (notificationService.isAccessibleToUser(notification, userId, role)) {
+        writeEvent('notification', notification);
+      }
+    };
+
+    const onSettingsUpdated = (notificationsConfig: NotificationSettingsConfig) => {
+      writeEvent('settings_updated', { notificationsConfig });
+    };
+
+    notificationBus.on('notification', onNotification);
+    notificationBus.on('settings_updated', onSettingsUpdated);
+
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) {
+        res.write(': ping\n\n');
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      notificationBus.off('notification', onNotification);
+      notificationBus.off('settings_updated', onSettingsUpdated);
+      if (!res.writableEnded) {
+        res.end();
+      }
     });
   }
 }

@@ -24,6 +24,8 @@ import {
   type AllocationPreview,
 } from '@cabledesk/shared';
 import { createAuditLog } from '../audit/audit.service.js';
+import { notificationService } from '../notifications/notification.service.js';
+import { UserModel } from '../users/user.model.js';
 
 export interface CollectPaymentInput {
   clientId: string;
@@ -320,6 +322,38 @@ export class PaymentService {
       });
 
       await session.commitTransaction();
+
+      // Notify Super Admin when excess collected amount is credited to client wallet
+      if (preview.creditedToWalletMinor > 0) {
+        try {
+          const collector = await UserModel.findById(actorId).select('name role').lean();
+          const byAgent = collector?.role === UserRole.COLLECTION_AGENT;
+          await notificationService.createNotification({
+            recipientRole: UserRole.SUPER_ADMIN,
+            title: byAgent
+              ? `Wallet Excess Credited by ${collector?.name || 'Agent'}`
+              : `Excess Payment Added to Client Wallet`,
+            message: `${collector?.name || 'Staff'} collected ${format(input.amountReceivedMinor)} from ${client.name} (${client.clientCode}) via ${receiptNo}. Excess of ${format(preview.creditedToWalletMinor)} added to wallet (New wallet balance: ${format(preview.walletBalanceAfterMinor)}).`,
+            type: 'WALLET_CREDIT',
+            severity: 'SUCCESS',
+            metadata: {
+              clientId: client._id.toString(),
+              clientCode: client.clientCode,
+              clientName: client.name,
+              paymentId: payment._id.toString(),
+              receiptNo,
+              collectedAmountMinor: input.amountReceivedMinor,
+              creditedToWalletMinor: preview.creditedToWalletMinor,
+              walletBalanceAfterMinor: preview.walletBalanceAfterMinor,
+              actorId: actorId.toString(),
+              agentName: collector?.name || 'Staff',
+              actorRole: collector?.role,
+            },
+          });
+        } catch {
+          // Non-fatal: payment transaction is already committed cleanly
+        }
+      }
 
       const receiptText = this.generateReceiptText(payment, client.name, client.clientCode, client.phone);
       const whatsAppUrl = client.phone ? `https://wa.me/${client.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(receiptText)}` : undefined;

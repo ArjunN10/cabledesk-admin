@@ -14,6 +14,7 @@ import { PushSubscriptionModel } from './push-subscription.model.js';
 import { hashPassword } from '../../core/security/password.js';
 import { runOverdueCheck } from '../../jobs/overdue.job.js';
 import { runAutoReinstatement } from '../../jobs/reinstate.job.js';
+import { notificationService } from './notification.service.js';
 import {
   UserRole,
   UserStatus,
@@ -21,6 +22,7 @@ import {
   SuspensionType,
   ServiceType,
   MonthlyDueStatus,
+  PaymentMethod,
 } from '@cabledesk/shared';
 
 interface ApiResponse<T = unknown> {
@@ -345,6 +347,191 @@ describe('Phase 8: Notifications & Automations Integration Tests', () => {
       });
       expect(notif).toBeDefined();
       expect(notif?.title).toContain('Client Reinstated');
+    });
+  });
+
+  describe('Live Super Admin Event Alerts, Month-End Pending & Settings Toggles', () => {
+    it('notifies Super Admin on Collection Agent login and logout', async () => {
+      const loginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'agent@cabledesk.com', password: 'AgentPass123!' });
+      expect(loginRes.status).toBe(200);
+      const agentAccessToken = (loginRes.body as { data: { accessToken: string } }).data.accessToken;
+
+      const loginNotif = await NotificationModel.findOne({ type: 'AGENT_LOGIN' });
+      expect(loginNotif).toBeDefined();
+      expect(loginNotif?.recipientRole).toBe(UserRole.SUPER_ADMIN);
+      expect(loginNotif?.title).toContain('Field Agent');
+
+      // Agent logs out using access token
+      const logoutRes = await request(app)
+        .post('/api/v1/auth/logout')
+        .set('Authorization', `Bearer ${agentAccessToken}`);
+      expect(logoutRes.status).toBe(200);
+
+      const logoutNotif = await NotificationModel.findOne({ type: 'AGENT_LOGOUT' });
+      expect(logoutNotif).toBeDefined();
+      expect(logoutNotif?.recipientRole).toBe(UserRole.SUPER_ADMIN);
+      expect(logoutNotif?.message).toContain('Field Agent');
+
+      // Collection Agent must NOT see Super Admin's agent activity alerts
+      const agentNotifsRes = await request(app)
+        .get('/api/v1/notifications')
+        .set('Authorization', `Bearer ${agentAccessToken}`);
+      const agentList = asResponse<{ type: string }[]>(agentNotifsRes).data;
+      expect(agentList.some((n) => n.type === 'AGENT_LOGIN' || n.type === 'AGENT_LOGOUT')).toBe(false);
+    });
+
+    it('notifies Super Admin on wallet excess credit and collection edit request when agent collects', async () => {
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
+
+      await MonthlyDueModel.create({
+        clientId: new Types.ObjectId(clientId),
+        year: currentYear,
+        month: currentMonth,
+        billedAmountMinor: 50000,
+        paidAmountMinor: 0,
+        waivedAmountMinor: 0,
+        status: MonthlyDueStatus.UNPAID,
+        dueDate: new Date(currentYear, currentMonth - 1, 10),
+        planSnapshot: [],
+      });
+
+      const loginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'agent@cabledesk.com', password: 'AgentPass123!' });
+      const agentToken = (loginRes.body as { data: { accessToken: string } }).data.accessToken;
+
+      // Agent collects ₹700 (₹200 excess goes to client wallet)
+      const payRes = await request(app)
+        .post('/api/v1/payments')
+        .set('Authorization', `Bearer ${agentToken}`)
+        .send({
+          clientId,
+          amountMinor: 70000,
+          method: PaymentMethod.CASH,
+          targetMonth: { year: currentYear, month: currentMonth },
+          idempotencyKey: '550e8400-e29b-41d4-a716-446655440000',
+        });
+      expect(payRes.status).toBe(201);
+
+      const walletNotif = await NotificationModel.findOne({ type: 'WALLET_CREDIT' });
+      expect(walletNotif).toBeDefined();
+      expect(walletNotif?.recipientRole).toBe(UserRole.SUPER_ADMIN);
+      expect(walletNotif?.metadata?.creditedToWalletMinor).toBe(20000);
+
+      // Agent requests collection edit
+      const editRes = await request(app)
+        .post(`/api/v1/clients/${clientId}/request-collection-edit`)
+        .set('Authorization', `Bearer ${agentToken}`)
+        .send({ reason: 'Entered ₹700 instead of ₹500 by mistake' });
+      expect(editRes.status).toBe(200);
+
+      const editNotif = await NotificationModel.findOne({ type: 'COLLECTION_EDIT_REQUEST' });
+      expect(editNotif).toBeDefined();
+      expect(editNotif?.recipientRole).toBe(UserRole.SUPER_ADMIN);
+      expect(editNotif?.message).toContain('Entered');
+    });
+
+    it('generates month-end pending collection summary alert listing unpaid clients', async () => {
+      const currentYear = new Date().getFullYear();
+      const currentMonth = new Date().getMonth() + 1;
+
+      await MonthlyDueModel.create({
+        clientId: new Types.ObjectId(clientId),
+        year: currentYear,
+        month: currentMonth,
+        billedAmountMinor: 50000,
+        paidAmountMinor: 0,
+        waivedAmountMinor: 0,
+        status: MonthlyDueStatus.UNPAID,
+        dueDate: new Date(currentYear, currentMonth - 1, 10),
+        planSnapshot: [],
+      });
+
+      // Trigger during end-of-month window (last day of current month)
+      const lastDay = new Date(currentYear, currentMonth, 0);
+      const res = await notificationService.checkMonthEndPendingCollections({
+        targetDate: lastDay,
+        force: false,
+      });
+
+      expect(res.triggered).toBe(true);
+      expect(res.pendingCount).toBe(1);
+      expect(res.totalPendingMinor).toBe(50000);
+
+      const alert = await NotificationModel.findOne({ type: 'MONTH_END_PENDING' });
+      expect(alert).toBeDefined();
+      expect(alert?.message).toContain('Vikram Patel');
+      expect(alert?.message).toContain('CL-000501');
+      expect(Array.isArray(alert?.metadata?.pendingClients)).toBe(true);
+
+      // Deduplicated when checked again in the same month
+      const secondRun = await notificationService.checkMonthEndPendingCollections({
+        targetDate: lastDay,
+        force: false,
+      });
+      expect(secondRun.triggered).toBe(false);
+
+      // On-demand Super Admin endpoint still works cleanly
+      const scanRes = await request(app)
+        .post('/api/v1/notifications/month-end-scan')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(scanRes.status).toBe(200);
+      expect(asResponse<{ pendingCount: number }>(scanRes).data.pendingCount).toBe(1);
+    });
+
+    it('persists notification & sound settings and respects false switches across triggers', async () => {
+      // Save notification preferences with agent auth notifications & dashboard notifications toggled off
+      const patchRes = await request(app)
+        .patch('/api/v1/settings')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          notificationsConfig: {
+            dashboardNotificationsEnabled: false,
+            systemNotificationsEnabled: false,
+            soundEnabled: false,
+            defaultTone: 'aurora',
+            notifyAgentAuthActivity: false,
+          },
+        });
+      expect(patchRes.status).toBe(200);
+
+      const saved = (patchRes.body as {
+        data: { notificationsConfig: { soundEnabled: boolean; defaultTone: string; dashboardNotificationsEnabled: boolean } };
+      }).data.notificationsConfig;
+      expect(saved.soundEnabled).toBe(false);
+      expect(saved.defaultTone).toBe('aurora');
+      expect(saved.dashboardNotificationsEnabled).toBe(false);
+
+      // Agent logs in while disabled -> NO notification should be stored
+      await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'agent@cabledesk.com', password: 'AgentPass123!' });
+
+      const countDisabled = await NotificationModel.countDocuments({ type: 'AGENT_LOGIN' });
+      expect(countDisabled).toBe(0);
+
+      // Re-enable channels & trigger explicit live test notification endpoint
+      await request(app)
+        .patch('/api/v1/settings')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          notificationsConfig: {
+            dashboardNotificationsEnabled: true,
+            systemNotificationsEnabled: true,
+            soundEnabled: true,
+            defaultTone: 'bell',
+          },
+        });
+
+      const testRes = await request(app)
+        .post('/api/v1/notifications/test')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(testRes.status).toBe(200);
+      expect(asResponse<{ title: string }>(testRes).data.title).toContain('Live Notification');
     });
   });
 });

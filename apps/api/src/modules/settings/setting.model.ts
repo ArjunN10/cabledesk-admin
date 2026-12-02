@@ -1,6 +1,9 @@
 import mongoose, { Schema, type Document } from 'mongoose';
 import {
   ProrationMode,
+  NOTIFICATION_TONE_IDS,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type NotificationSettingsConfig,
   DEFAULT_WHATSAPP_CABLE_TEMPLATE,
   DEFAULT_WHATSAPP_INTERNET_TEMPLATE,
   DEFAULT_WHATSAPP_BOTH_TEMPLATE,
@@ -34,6 +37,7 @@ export interface ISetting {
   googleDriveFolderId?: string;
   googleDriveEmail?: string;
   deleteLocalAfterDriveUpload?: boolean;
+  notificationsConfig: NotificationSettingsConfig;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -91,6 +95,55 @@ const SettingSchema = new Schema<SettingDocument>(
     googleDriveFolderId: { type: String, default: '' },
     googleDriveEmail: { type: String, default: '' },
     deleteLocalAfterDriveUpload: { type: Boolean, default: false },
+    notificationsConfig: {
+      dashboardNotificationsEnabled: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.dashboardNotificationsEnabled,
+      },
+      systemNotificationsEnabled: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.systemNotificationsEnabled,
+      },
+      soundEnabled: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.soundEnabled,
+      },
+      defaultTone: {
+        type: String,
+        enum: [...NOTIFICATION_TONE_IDS],
+        default: DEFAULT_NOTIFICATION_SETTINGS.defaultTone,
+      },
+      notifyAgentAuthActivity: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyAgentAuthActivity,
+      },
+      notifyWalletExcessCredit: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyWalletExcessCredit,
+      },
+      notifyCollectionEditRequest: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyCollectionEditRequest,
+      },
+      notifyOverdueAlerts: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyOverdueAlerts,
+      },
+      notifyMonthEndPending: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyMonthEndPending,
+      },
+      monthEndAlertDaysBefore: {
+        type: Number,
+        default: DEFAULT_NOTIFICATION_SETTINGS.monthEndAlertDaysBefore,
+        min: 1,
+        max: 10,
+      },
+      notifyBackupEvents: {
+        type: Boolean,
+        default: DEFAULT_NOTIFICATION_SETTINGS.notifyBackupEvents,
+      },
+    },
   },
   {
     timestamps: true,

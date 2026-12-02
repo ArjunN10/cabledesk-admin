@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ServiceType, BillingCycle, ProrationMode } from '@cabledesk/shared';
+import { ServiceType, BillingCycle, ProrationMode, NOTIFICATION_TONE_IDS } from '@cabledesk/shared';
 
 // ─── Category / Service Schemas ──────────────────────────────────────────────
 export const CreateCategorySchema = z.object({
@@ -96,6 +96,21 @@ export const UpdateSettingsSchema = z.object({
   googleDriveFolderId: z.string().optional(),
   googleDriveEmail: z.string().optional(),
   deleteLocalAfterDriveUpload: z.boolean().optional(),
+  notificationsConfig: z
+    .object({
+      dashboardNotificationsEnabled: z.boolean().optional(),
+      systemNotificationsEnabled: z.boolean().optional(),
+      soundEnabled: z.boolean().optional(),
+      defaultTone: z.enum(NOTIFICATION_TONE_IDS).optional(),
+      notifyAgentAuthActivity: z.boolean().optional(),
+      notifyWalletExcessCredit: z.boolean().optional(),
+      notifyCollectionEditRequest: z.boolean().optional(),
+      notifyOverdueAlerts: z.boolean().optional(),
+      notifyMonthEndPending: z.boolean().optional(),
+      monthEndAlertDaysBefore: z.number().int().min(1).max(10).optional(),
+      notifyBackupEvents: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsSchema>;
 

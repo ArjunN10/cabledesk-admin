@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient } from '@/lib/api-client';
-import { format } from '@cabledesk/shared';
+import { UserRole, format, type NotificationCategoryType } from '@cabledesk/shared';
 import { toast } from 'sonner';
 import {
   Bell,
@@ -26,22 +26,28 @@ import {
   Layers,
   CheckCheck,
   RotateCcw,
+  Wallet,
+  LogIn,
+  LogOut,
+  FileEdit,
+  Settings,
 } from 'lucide-react';
+
+export interface NotificationPendingClientMeta {
+  clientId: string;
+  clientCode: string;
+  name: string;
+  phone?: string;
+  pendingMinor: number;
+  status?: string;
+  agentName?: string;
+}
 
 export interface NotificationItem {
   _id: string;
   title: string;
   message: string;
-  type:
-    | 'SUSPENSION'
-    | 'REINSTATEMENT'
-    | 'MONTHLY_DUE_UNPAID'
-    | 'MULTI_MONTH_OVERDUE'
-    | 'OVERDUE'
-    | 'RECONCILIATION_MISMATCH'
-    | 'BACKUP_SUCCESS'
-    | 'BACKUP_FAILURE'
-    | 'SYSTEM';
+  type: NotificationCategoryType;
   severity: 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
   metadata?: {
     clientId?: string;
@@ -50,6 +56,16 @@ export interface NotificationItem {
     amountMinor?: number;
     pendingMinor?: number;
     totalOutstandingMinor?: number;
+    totalPendingMinor?: number;
+    pendingCount?: number;
+    pendingClients?: NotificationPendingClientMeta[];
+    collectedAmountMinor?: number;
+    creditedToWalletMinor?: number;
+    walletBalanceAfterMinor?: number;
+    receiptNo?: string;
+    agentName?: string;
+    agentEmail?: string;
+    monthLabel?: string;
     unpaidMonthsCount?: number;
     unpaidMonths?: string[];
     suspensionType?: string;
@@ -70,11 +86,13 @@ export default function NotificationsPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
+  const [isScanningMonthEnd, setIsScanningMonthEnd] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
 
   const fetchNotifications = useCallback(async () => {
     setIsLoading(true);
@@ -108,6 +126,60 @@ export default function NotificationsPage() {
       void fetchNotifications();
     }
   }, [user, fetchNotifications]);
+
+  // Real-time SSE listener: append incoming live notifications cleanly without page reload
+  useEffect(() => {
+    const handleLiveNotif = (event: Event) => {
+      const incoming = (event as CustomEvent<NotificationItem>).detail;
+      if (!incoming?._id) return;
+
+      setUnreadCount((prev) => prev + (incoming.read ? 0 : 1));
+      setTotalCount((prev) => prev + 1);
+
+      const matchesFilter =
+        (selectedType === 'ALL' || incoming.type === selectedType) &&
+        (!unreadOnly || !incoming.read) &&
+        page === 1;
+
+      if (matchesFilter) {
+        setNotifications((prev) => {
+          if (prev.some((n) => n._id === incoming._id)) return prev;
+          return [incoming, ...prev].slice(0, 25);
+        });
+      }
+    };
+
+    window.addEventListener('cabledesk:notification_received', handleLiveNotif);
+    return () => {
+      window.removeEventListener('cabledesk:notification_received', handleLiveNotif);
+    };
+  }, [selectedType, unreadOnly, page]);
+
+  // Run on-demand Month-End pending collection check (Super Admin only)
+  const handleRunMonthEndScan = async () => {
+    setIsScanningMonthEnd(true);
+    try {
+      const res = await apiClient<{ pendingCount: number; reason?: string }>(
+        '/api/v1/notifications/month-end-scan',
+        { method: 'POST' }
+      );
+      if (res.success) {
+        if (res.data.pendingCount > 0) {
+          toast.success(
+            res.message || `Month-end alert generated for ${res.data.pendingCount} unpaid client(s).`
+          );
+          void fetchNotifications();
+        } else {
+          toast.info(res.data.reason || 'All active clients have paid for this month!');
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Month-end scan failed';
+      toast.error(msg);
+    } finally {
+      setIsScanningMonthEnd(false);
+    }
+  };
 
   // Run on-demand delinquency and dues scanner
   const handleRunScan = async () => {
@@ -254,10 +326,56 @@ export default function NotificationsPage() {
       case 'BACKUP_FAILURE':
         return {
           icon: Layers,
-          badgeText: 'BACKUP EVENT',
-          badgeColor: item.type === 'BACKUP_SUCCESS' ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30' : 'bg-rose-500/15 text-rose-600 border-rose-500/30',
-          borderAccent: item.type === 'BACKUP_SUCCESS' ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-rose-500',
+          badgeText: item.type === 'BACKUP_SUCCESS' ? 'BACKUP SUCCESS' : 'BACKUP FAILED',
+          badgeColor:
+            item.type === 'BACKUP_SUCCESS'
+              ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
+              : 'bg-rose-500/15 text-rose-600 border-rose-500/30',
+          borderAccent:
+            item.type === 'BACKUP_SUCCESS'
+              ? 'border-l-4 border-l-emerald-500'
+              : 'border-l-4 border-l-rose-500',
           glow: '',
+        };
+      case 'AGENT_LOGIN':
+        return {
+          icon: LogIn,
+          badgeText: 'AGENT SIGNED IN',
+          badgeColor: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border-indigo-500/30',
+          borderAccent: 'border-l-4 border-l-indigo-500',
+          glow: 'shadow-indigo-500/5',
+        };
+      case 'AGENT_LOGOUT':
+        return {
+          icon: LogOut,
+          badgeText: 'AGENT SIGNED OUT',
+          badgeColor: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-400/30',
+          borderAccent: 'border-l-4 border-l-slate-400',
+          glow: '',
+        };
+      case 'WALLET_CREDIT':
+        return {
+          icon: Wallet,
+          badgeText: 'WALLET CREDITED',
+          badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
+          borderAccent: 'border-l-4 border-l-emerald-500',
+          glow: 'shadow-emerald-500/5',
+        };
+      case 'COLLECTION_EDIT_REQUEST':
+        return {
+          icon: FileEdit,
+          badgeText: 'COLLECTION EDIT REQUEST',
+          badgeColor: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',
+          borderAccent: 'border-l-4 border-l-amber-500',
+          glow: 'shadow-amber-500/5',
+        };
+      case 'MONTH_END_PENDING':
+        return {
+          icon: Calendar,
+          badgeText: 'MONTH-END PENDING CLIENTS',
+          badgeColor: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30',
+          borderAccent: 'border-l-4 border-l-rose-500',
+          glow: 'shadow-rose-500/5',
         };
       case 'SYSTEM':
       default:
@@ -313,6 +431,34 @@ export default function NotificationsPage() {
                 </>
               )}
             </button>
+
+            {isSuperAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleRunMonthEndScan()}
+                  disabled={isScanningMonthEnd}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                  title="Check all clients not yet collected for the current month"
+                >
+                  {isScanningMonthEnd ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Calendar className="w-3.5 h-3.5" />
+                  )}
+                  <span>Month-End Pending Check</span>
+                </button>
+
+                <Link
+                  href="/settings?tab=alerts"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl glass-pill text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-cyan-500 transition"
+                  title="Configure notification toggles & custom alert sounds"
+                >
+                  <Settings className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Tone &amp; Alert Settings</span>
+                </Link>
+              </>
+            )}
 
             {/* Mark All as Read */}
             <button
@@ -482,12 +628,17 @@ export default function NotificationsPage() {
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/5">
             {[
               { id: 'ALL', label: 'All Alerts' },
-              { id: 'MULTI_MONTH_OVERDUE', label: 'Multi-Month Overdue (Severe)', color: 'text-rose-500' },
+              { id: 'COLLECTION_EDIT_REQUEST', label: 'Edit Requests', color: 'text-amber-500' },
+              { id: 'WALLET_CREDIT', label: 'Wallet Credits', color: 'text-emerald-500' },
+              { id: 'MONTH_END_PENDING', label: 'Month-End Pending', color: 'text-rose-500' },
+              { id: 'AGENT_LOGIN', label: 'Agent Sign-In', color: 'text-indigo-500' },
+              { id: 'AGENT_LOGOUT', label: 'Agent Sign-Out', color: 'text-slate-500' },
+              { id: 'MULTI_MONTH_OVERDUE', label: 'Multi-Month Overdue', color: 'text-rose-500' },
               { id: 'MONTHLY_DUE_UNPAID', label: 'Current Month Dues', color: 'text-cyan-500' },
               { id: 'SUSPENSION', label: 'Client Suspensions', color: 'text-amber-500' },
               { id: 'REINSTATEMENT', label: 'Reactivations', color: 'text-emerald-500' },
               { id: 'OVERDUE', label: 'Grace Overdue' },
-              { id: 'SYSTEM', label: 'System & Backups' },
+              { id: 'SYSTEM', label: 'System' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -645,8 +796,75 @@ export default function NotificationsPage() {
                               <span>Reason: &quot;{item.metadata.reason}&quot;</span>
                             </span>
                           )}
+
+                          {/* Wallet Excess Credit Highlight */}
+                          {typeof item.metadata.creditedToWalletMinor === 'number' &&
+                            item.metadata.creditedToWalletMinor > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 font-mono font-bold text-[10px]">
+                                <Wallet className="w-3 h-3" />
+                                <span>
+                                  +{format(item.metadata.creditedToWalletMinor)} to Wallet
+                                  {typeof item.metadata.walletBalanceAfterMinor === 'number'
+                                    ? ` (Bal: ${format(item.metadata.walletBalanceAfterMinor)})`
+                                    : ''}
+                                </span>
+                              </span>
+                            )}
+
+                          {/* Agent & Receipt Highlights */}
+                          {item.metadata.agentName && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 font-semibold text-[10px]">
+                              <UserCheck className="w-3 h-3" />
+                              <span>Agent: {item.metadata.agentName}</span>
+                            </span>
+                          )}
+                          {item.metadata.receiptNo && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 font-mono text-[10px]">
+                              <CreditCard className="w-3 h-3" />
+                              <span>{item.metadata.receiptNo}</span>
+                            </span>
+                          )}
                         </div>
                       )}
+
+                      {/* Month-End Unpaid Clients List Breakdown */}
+                      {item.type === 'MONTH_END_PENDING' &&
+                        Array.isArray(item.metadata?.pendingClients) &&
+                        item.metadata.pendingClients.length > 0 && (
+                          <div className="mt-2 p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 space-y-2">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                              <span>
+                                Uncollected Clients ({item.metadata.pendingClients.length})
+                              </span>
+                              {typeof item.metadata.totalPendingMinor === 'number' && (
+                                <span className="font-mono">
+                                  Total Pending: {format(item.metadata.totalPendingMinor)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                              {item.metadata.pendingClients.map((pc) => (
+                                <Link
+                                  key={pc.clientId}
+                                  href={`/clients/${pc.clientId}`}
+                                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/70 dark:bg-slate-900/60 border border-rose-500/15 hover:border-cyan-500/40 transition text-[11px]"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-slate-900 dark:text-white truncate block">
+                                      {pc.name}
+                                    </span>
+                                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                      {pc.clientCode}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono font-bold text-rose-600 dark:text-rose-400 shrink-0">
+                                    {format(pc.pendingMinor)}
+                                  </span>
+                                </Link>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                     </div>
                   </div>
 

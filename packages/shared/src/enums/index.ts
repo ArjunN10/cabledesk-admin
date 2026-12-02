@@ -133,3 +133,62 @@ export enum NotificationSeverity {
   WARNING = 'WARNING',
   CRITICAL = 'CRITICAL',
 }
+
+export const NOTIFICATION_TONE_IDS = [
+  'chime',
+  'aurora',
+  'sonar',
+  'bell',
+  'urgent',
+  'digital-ring',
+  'loud-siren',
+  'melody-long',
+  'cash-register',
+  'loud-chime',
+  'broadcast',
+] as const;
+export type NotificationToneId = (typeof NOTIFICATION_TONE_IDS)[number];
+
+export type NotificationCategoryType =
+  | 'SUSPENSION'
+  | 'REINSTATEMENT'
+  | 'MONTHLY_DUE_UNPAID'
+  | 'MULTI_MONTH_OVERDUE'
+  | 'OVERDUE'
+  | 'RECONCILIATION_MISMATCH'
+  | 'BACKUP_SUCCESS'
+  | 'BACKUP_FAILURE'
+  | 'AGENT_LOGIN'
+  | 'AGENT_LOGOUT'
+  | 'WALLET_CREDIT'
+  | 'COLLECTION_EDIT_REQUEST'
+  | 'MONTH_END_PENDING'
+  | 'SYSTEM';
+
+export interface NotificationSettingsConfig {
+  dashboardNotificationsEnabled: boolean;
+  systemNotificationsEnabled: boolean;
+  soundEnabled: boolean;
+  defaultTone: NotificationToneId;
+  notifyAgentAuthActivity: boolean;
+  notifyWalletExcessCredit: boolean;
+  notifyCollectionEditRequest: boolean;
+  notifyOverdueAlerts: boolean;
+  notifyMonthEndPending: boolean;
+  monthEndAlertDaysBefore: number;
+  notifyBackupEvents: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettingsConfig = {
+  dashboardNotificationsEnabled: true,
+  systemNotificationsEnabled: true,
+  soundEnabled: true,
+  defaultTone: 'chime',
+  notifyAgentAuthActivity: true,
+  notifyWalletExcessCredit: true,
+  notifyCollectionEditRequest: true,
+  notifyOverdueAlerts: true,
+  notifyMonthEndPending: true,
+  monthEndAlertDaysBefore: 3,
+  notifyBackupEvents: true,
+};

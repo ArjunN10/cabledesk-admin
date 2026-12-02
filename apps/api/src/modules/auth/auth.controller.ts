@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { authService, type AuthService } from './auth.service.js';
 import { LoginSchema, ChangePasswordSchema, Verify2FASchema, UpdateProfileSchema } from './auth.schema.js';
 import { env } from '../../config/env.js';
-import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS } from '../../core/security/jwt.js';
+import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS, verifyAccessToken } from '../../core/security/jwt.js';
 
 const isProduction = env.NODE_ENV === 'production';
 
@@ -112,8 +112,31 @@ export class AuthController {
   };
 
   logout = async (req: Request, res: Response): Promise<void> => {
-    const refreshToken = req.cookies?.['refresh_token'] as string | undefined;
-    await this.service.logout(refreshToken, req.user?.id);
+    const body = req.body as { refreshToken?: string } | undefined;
+    const refreshToken =
+      (req.cookies?.['refresh_token'] as string | undefined) || body?.refreshToken;
+    let userId = req.user?.id;
+
+    if (!userId) {
+      const accessToken =
+        (req.cookies?.['access_token'] as string | undefined) ||
+        (req.headers.authorization?.startsWith('Bearer ')
+          ? req.headers.authorization.slice(7)
+          : undefined);
+      if (accessToken) {
+        try {
+          const decoded = verifyAccessToken(accessToken);
+          userId = decoded.userId;
+        } catch {
+          // Fallback to refresh token session lookup inside service.logout
+        }
+      }
+    }
+
+    await this.service.logout(refreshToken, userId, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
 
     res.clearCookie('access_token', COOKIE_OPTIONS);
     res.clearCookie('refresh_token', COOKIE_OPTIONS);

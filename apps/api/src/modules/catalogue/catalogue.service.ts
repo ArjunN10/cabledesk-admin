@@ -4,6 +4,7 @@ import { ProviderModel, type ProviderDocument } from '../providers/provider.mode
 import { PlanModel, type PlanDocument } from '../plans/plan.model.js';
 import { AreaModel, type AreaDocument } from '../areas/area.model.js';
 import { getSettings, type SettingDocument } from '../settings/setting.model.js';
+import { notificationService } from '../notifications/notification.service.js';
 import { AppError } from '../../core/errors/app-error.js';
 import { assertMinorUnit, ServiceType } from '@cabledesk/shared';
 import type {
@@ -231,8 +232,18 @@ export class CatalogueService {
 
   async updateSettings(input: UpdateSettingsInput): Promise<SettingDocument> {
     const settings = await getSettings();
-    Object.assign(settings, input);
+    const { notificationsConfig, ...rest } = input;
+    Object.assign(settings, rest);
+    if (notificationsConfig) {
+      settings.notificationsConfig = {
+        ...(settings.notificationsConfig || {}),
+        ...notificationsConfig,
+      };
+    }
     await settings.save();
+    if (notificationsConfig) {
+      notificationService.broadcastSettingsUpdated(settings.notificationsConfig);
+    }
     return settings;
   }
 }

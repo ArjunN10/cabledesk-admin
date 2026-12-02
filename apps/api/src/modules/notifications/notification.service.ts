@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import * as webpush from 'web-push';
 import { Types, type FilterQuery } from 'mongoose';
 import {
@@ -9,17 +10,24 @@ import {
 import { PushSubscriptionModel, type PushSubscriptionDocument } from './push-subscription.model.js';
 import { MonthlyDueModel } from '../dues/due.model.js';
 import { ClientModel } from '../clients/client.model.js';
+import { UserModel } from '../users/user.model.js';
 import { getSettings } from '../settings/setting.model.js';
 import { sendEmailAlert } from '../../config/mailer.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import {
   UserRole,
+  UserStatus,
   ClientStatus,
   MonthlyDueStatus,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type NotificationSettingsConfig,
   format,
 } from '@cabledesk/shared';
 import { AppError } from '../../core/errors/app-error.js';
+
+export const notificationBus = new EventEmitter();
+notificationBus.setMaxListeners(100);
 
 // Initialize web-push if VAPID keys are configured
 if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
@@ -38,6 +46,7 @@ export interface CreateNotificationParams {
   type: NotificationType;
   severity?: NotificationSeverity;
   metadata?: Record<string, unknown>;
+  bypassPreferenceCheck?: boolean;
 }
 
 export interface GetNotificationsOptions {
@@ -50,6 +59,60 @@ export interface GetNotificationsOptions {
 }
 
 export class NotificationService {
+  private mergeConfig(raw?: Partial<NotificationSettingsConfig> | null): NotificationSettingsConfig {
+    return {
+      ...DEFAULT_NOTIFICATION_SETTINGS,
+      ...(raw || {}),
+    };
+  }
+
+  async getEffectiveConfig(): Promise<NotificationSettingsConfig> {
+    const settings = await getSettings();
+    return this.mergeConfig(settings.notificationsConfig);
+  }
+
+  broadcastSettingsUpdated(config?: Partial<NotificationSettingsConfig> | null): void {
+    notificationBus.emit('settings_updated', this.mergeConfig(config));
+  }
+
+  buildAccessibleFilter(userId: Types.ObjectId, role: UserRole): FilterQuery<NotificationDocument> {
+    const roleMatch =
+      role === UserRole.SUPER_ADMIN
+        ? { recipientRole: { $in: [UserRole.SUPER_ADMIN, UserRole.ADMIN] } }
+        : { recipientRole: role };
+
+    return {
+      $or: [
+        { recipientId: userId },
+        roleMatch,
+        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
+      ],
+    };
+  }
+
+  isAccessibleToUser(
+    notification: { recipientId?: Types.ObjectId | string | null; recipientRole?: UserRole | string | null },
+    userId: string,
+    role: UserRole
+  ): boolean {
+    if (!notification.recipientId && !notification.recipientRole) {
+      return true;
+    }
+    if (notification.recipientId && String(notification.recipientId) === userId) {
+      return true;
+    }
+    if (notification.recipientRole) {
+      if (role === UserRole.SUPER_ADMIN) {
+        return (
+          notification.recipientRole === UserRole.SUPER_ADMIN ||
+          notification.recipientRole === UserRole.ADMIN
+        );
+      }
+      return notification.recipientRole === role;
+    }
+    return false;
+  }
+
   private resolveDefaultSeverity(type: NotificationType): NotificationSeverity {
     switch (type) {
       case 'MULTI_MONTH_OVERDUE':
@@ -59,69 +122,141 @@ export class NotificationService {
       case 'SUSPENSION':
       case 'MONTHLY_DUE_UNPAID':
       case 'OVERDUE':
+      case 'COLLECTION_EDIT_REQUEST':
+      case 'MONTH_END_PENDING':
         return 'WARNING';
       case 'REINSTATEMENT':
       case 'BACKUP_SUCCESS':
+      case 'WALLET_CREDIT':
         return 'SUCCESS';
+      case 'AGENT_LOGIN':
+      case 'AGENT_LOGOUT':
       case 'SYSTEM':
       default:
         return 'INFO';
     }
   }
 
+  private isEventEnabled(type: NotificationType, cfg: NotificationSettingsConfig): boolean {
+    switch (type) {
+      case 'AGENT_LOGIN':
+      case 'AGENT_LOGOUT':
+        return cfg.notifyAgentAuthActivity;
+      case 'WALLET_CREDIT':
+        return cfg.notifyWalletExcessCredit;
+      case 'COLLECTION_EDIT_REQUEST':
+        return cfg.notifyCollectionEditRequest;
+      case 'MONTHLY_DUE_UNPAID':
+      case 'MULTI_MONTH_OVERDUE':
+      case 'OVERDUE':
+        return cfg.notifyOverdueAlerts;
+      case 'MONTH_END_PENDING':
+        return cfg.notifyMonthEndPending;
+      case 'BACKUP_SUCCESS':
+      case 'BACKUP_FAILURE':
+        return cfg.notifyBackupEvents;
+      default:
+        return true;
+    }
+  }
+
+  private isBackgroundSystemType(type: NotificationType): boolean {
+    return (
+      type === 'MONTHLY_DUE_UNPAID' ||
+      type === 'MULTI_MONTH_OVERDUE' ||
+      type === 'OVERDUE' ||
+      type === 'MONTH_END_PENDING' ||
+      type === 'RECONCILIATION_MISMATCH' ||
+      type === 'BACKUP_SUCCESS' ||
+      type === 'BACKUP_FAILURE'
+    );
+  }
+
   /**
-   * Dispatches an in-app notification, triggers web push, and dispatches email for critical alerts.
+   * Dispatches an in-app notification, streams via SSE, triggers web push, and dispatches email for critical alerts.
    */
-  async createNotification(params: CreateNotificationParams): Promise<NotificationDocument> {
-    const severity = params.severity || this.resolveDefaultSeverity(params.type);
+  async createNotification(params: CreateNotificationParams): Promise<NotificationDocument | null> {
+    const cfg = await this.getEffectiveConfig();
 
-    const notification = await NotificationModel.create({
-      recipientId: params.recipientId,
-      recipientRole: params.recipientRole,
-      title: params.title,
-      message: params.message,
-      type: params.type,
-      severity,
-      metadata: params.metadata,
-      read: false,
-    });
-
-    // Send push notification if recipient is a specific user
-    if (params.recipientId) {
-      void this.sendPushToUser(params.recipientId, {
-        title: params.title,
-        body: params.message,
-      });
+    if (!params.bypassPreferenceCheck) {
+      if (!this.isEventEnabled(params.type, cfg)) {
+        return null;
+      }
+      if (!cfg.dashboardNotificationsEnabled && !cfg.systemNotificationsEnabled) {
+        return null;
+      }
+      // When system notifications are disabled, suppress automated background system notifications
+      if (!cfg.systemNotificationsEnabled && this.isBackgroundSystemType(params.type)) {
+        return null;
+      }
     }
 
-    // Critical events trigger email alerts to administrators
-    if (
-      severity === 'CRITICAL' ||
-      params.type === 'RECONCILIATION_MISMATCH' ||
-      params.type === 'BACKUP_FAILURE' ||
-      params.type === 'MULTI_MONTH_OVERDUE'
-    ) {
-      void sendEmailAlert(
-        `[CRITICAL ALERT] ${params.title}`,
-        `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
-          <div style="background: #ef4444; color: white; display: inline-block; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 12px; margin-bottom: 12px;">
-            ${severity}
-          </div>
-          <h2 style="margin: 0 0 12px 0; color: #ffffff;">${params.title}</h2>
-          <p style="font-size: 14px; line-height: 1.6; color: #cbd5e1;">${params.message}</p>
-          ${
-            params.metadata
-              ? `<pre style="background: #1e293b; padding: 14px; border-radius: 8px; color: #38bdf8; font-size: 12px; overflow-x: auto;">${JSON.stringify(
-                  params.metadata,
-                  null,
-                  2
-                )}</pre>`
-              : ''
-          }
-          <hr style="border: 0; border-top: 1px solid #334155; margin: 20px 0;" />
-          <p style="font-size: 11px; color: #94a3b8; margin: 0;">CableDesk CRM Automated Telemetry & Resilience Alert System</p>
-        </div>`
-      );
+    const severity = params.severity || this.resolveDefaultSeverity(params.type);
+    const shouldDeliverDashboard = params.bypassPreferenceCheck || cfg.dashboardNotificationsEnabled;
+    const shouldDeliverSystem = params.bypassPreferenceCheck || cfg.systemNotificationsEnabled;
+
+    let notification: NotificationDocument | null = null;
+
+    if (shouldDeliverDashboard) {
+      notification = await NotificationModel.create({
+        recipientId: params.recipientId,
+        recipientRole: params.recipientRole,
+        title: params.title,
+        message: params.message,
+        type: params.type,
+        severity,
+        metadata: params.metadata,
+        read: false,
+      });
+
+      const serialized = notification.toObject();
+      notificationBus.emit('notification', serialized);
+    }
+
+    if (shouldDeliverSystem) {
+      if (params.recipientId) {
+        void this.sendPushToUser(params.recipientId, {
+          title: params.title,
+          body: params.message,
+          url: params.metadata?.clientId ? `/clients/${String(params.metadata.clientId)}` : '/notifications',
+        });
+      } else if (params.recipientRole) {
+        void this.sendPushToRole(params.recipientRole, {
+          title: params.title,
+          body: params.message,
+          url: params.metadata?.clientId ? `/clients/${String(params.metadata.clientId)}` : '/notifications',
+        });
+      }
+
+      // Critical events trigger email alerts to administrators
+      if (
+        severity === 'CRITICAL' ||
+        params.type === 'RECONCILIATION_MISMATCH' ||
+        params.type === 'BACKUP_FAILURE' ||
+        params.type === 'MULTI_MONTH_OVERDUE'
+      ) {
+        void sendEmailAlert(
+          `[CRITICAL ALERT] ${params.title}`,
+          `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
+            <div style="background: #ef4444; color: white; display: inline-block; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 12px; margin-bottom: 12px;">
+              ${severity}
+            </div>
+            <h2 style="margin: 0 0 12px 0; color: #ffffff;">${params.title}</h2>
+            <p style="font-size: 14px; line-height: 1.6; color: #cbd5e1;">${params.message}</p>
+            ${
+              params.metadata
+                ? `<pre style="background: #1e293b; padding: 14px; border-radius: 8px; color: #38bdf8; font-size: 12px; overflow-x: auto;">${JSON.stringify(
+                    params.metadata,
+                    null,
+                    2
+                  )}</pre>`
+                : ''
+            }
+            <hr style="border: 0; border-top: 1px solid #334155; margin: 20px 0;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">CableDesk CRM Automated Telemetry & Resilience Alert System</p>
+          </div>`
+        );
+      }
     }
 
     return notification;
@@ -139,13 +274,7 @@ export class NotificationService {
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
 
-    const query: FilterQuery<NotificationDocument> = {
-      $or: [
-        { recipientId: userId },
-        { recipientRole: role },
-        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-      ],
-    };
+    const query: FilterQuery<NotificationDocument> = this.buildAccessibleFilter(userId, role);
 
     if (options.unreadOnly) {
       query.read = false;
@@ -199,11 +328,7 @@ export class NotificationService {
   async getUnreadCount(userId: Types.ObjectId, role: UserRole): Promise<number> {
     return NotificationModel.countDocuments({
       read: false,
-      $or: [
-        { recipientId: userId },
-        { recipientRole: role },
-        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-      ],
+      ...this.buildAccessibleFilter(userId, role),
     });
   }
 
@@ -217,11 +342,7 @@ export class NotificationService {
   ): Promise<NotificationDocument> {
     const notification = await NotificationModel.findOne({
       _id: new Types.ObjectId(notificationId),
-      $or: [
-        { recipientId: userId },
-        { recipientRole: role },
-        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-      ],
+      ...this.buildAccessibleFilter(userId, role),
     });
 
     if (!notification) {
@@ -242,11 +363,7 @@ export class NotificationService {
     const result = await NotificationModel.updateMany(
       {
         read: false,
-        $or: [
-          { recipientId: userId },
-          { recipientRole: role },
-          { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-        ],
+        ...this.buildAccessibleFilter(userId, role),
       },
       {
         $set: {
@@ -269,11 +386,7 @@ export class NotificationService {
   ): Promise<boolean> {
     const res = await NotificationModel.deleteOne({
       _id: new Types.ObjectId(notificationId),
-      $or: [
-        { recipientId: userId },
-        { recipientRole: role },
-        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-      ],
+      ...this.buildAccessibleFilter(userId, role),
     });
     return res.deletedCount > 0;
   }
@@ -287,11 +400,7 @@ export class NotificationService {
     onlyRead = false
   ): Promise<number> {
     const filter: FilterQuery<NotificationDocument> = {
-      $or: [
-        { recipientId: userId },
-        { recipientRole: role },
-        { recipientId: { $exists: false }, recipientRole: { $exists: false } },
-      ],
+      ...this.buildAccessibleFilter(userId, role),
     };
     if (onlyRead) {
       filter.read = true;
@@ -312,6 +421,7 @@ export class NotificationService {
     currentMonthDueAlerts: number;
     multiMonthOverdueAlerts: number;
     graceOverdueAlerts: number;
+    monthEndPendingClients: number;
   }> {
     const now = new Date();
     const currentYear = now.getFullYear();
@@ -541,12 +651,243 @@ export class NotificationService {
       }
     }
 
+    const monthEndResult = await this.checkMonthEndPendingCollections({ force: false });
+
     return {
       checkedClients: clients.length,
       currentMonthDueAlerts,
       multiMonthOverdueAlerts,
       graceOverdueAlerts,
+      monthEndPendingClients: monthEndResult.pendingCount,
     };
+  }
+
+  /**
+   * Generates a consolidated Month-End Pending Collection Alert for Super Admin
+   * listing clients whose payments for the current calendar month remain uncollected/unpaid.
+   */
+  async checkMonthEndPendingCollections(options: {
+    force?: boolean;
+    targetDate?: Date;
+  } = {}): Promise<{
+    triggered: boolean;
+    pendingCount: number;
+    totalPendingMinor: number;
+    reason?: string;
+    notification?: NotificationDocument | null;
+  }> {
+    const settings = await getSettings();
+    const cfg = this.mergeConfig(settings.notificationsConfig);
+
+    if (!options.force && !cfg.notifyMonthEndPending) {
+      return { triggered: false, pendingCount: 0, totalPendingMinor: 0, reason: 'Disabled in settings' };
+    }
+
+    const tz = settings.timezone || 'Asia/Kolkata';
+    const refDate = options.targetDate || new Date();
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(refDate);
+
+    const year = Number(parts.find((p) => p.type === 'year')?.value || refDate.getFullYear());
+    const month = Number(parts.find((p) => p.type === 'month')?.value || refDate.getMonth() + 1);
+    const dayOfMonth = Number(parts.find((p) => p.type === 'day')?.value || refDate.getDate());
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const windowDays = Math.max(1, Math.min(10, cfg.monthEndAlertDaysBefore || 3));
+    const windowStartDay = daysInMonth - (windowDays - 1);
+
+    if (!options.force && dayOfMonth < windowStartDay) {
+      return {
+        triggered: false,
+        pendingCount: 0,
+        totalPendingMinor: 0,
+        reason: `Month-end window starts on day ${windowStartDay} of month (${month}/${year})`,
+      };
+    }
+
+    if (!options.force) {
+      const existingMonthlySummary = await NotificationModel.findOne({
+        type: 'MONTH_END_PENDING',
+        'metadata.year': year,
+        'metadata.month': month,
+      }).lean();
+
+      if (existingMonthlySummary) {
+        return {
+          triggered: false,
+          pendingCount: 0,
+          totalPendingMinor: 0,
+          reason: 'Month-end pending alert already sent for this month',
+        };
+      }
+    }
+
+    const unpaidDues = await MonthlyDueModel.find({
+      year,
+      month,
+      status: { $in: [MonthlyDueStatus.UNPAID, MonthlyDueStatus.PARTIAL] },
+    }).lean();
+
+    if (unpaidDues.length === 0) {
+      return {
+        triggered: false,
+        pendingCount: 0,
+        totalPendingMinor: 0,
+        reason: 'All clients have paid or cleared this month',
+      };
+    }
+
+    const clientIds = unpaidDues.map((d) => d.clientId);
+    const clients = await ClientModel.find({
+      _id: { $in: clientIds },
+      status: { $in: [ClientStatus.ACTIVE, ClientStatus.SUSPENDED_TEMPORARY] },
+      $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
+    })
+      .populate('assignedAgentId', 'name')
+      .lean();
+
+    const clientById = new Map(clients.map((c) => [c._id.toString(), c]));
+    const pendingClients: Array<{
+      clientId: string;
+      clientCode: string;
+      name: string;
+      phone: string;
+      pendingMinor: number;
+      status: string;
+      agentName?: string;
+    }> = [];
+
+    let totalPendingMinor = 0;
+
+    for (const due of unpaidDues) {
+      const c = clientById.get(due.clientId.toString());
+      if (!c) continue;
+
+      const pendingMinor = Math.max(
+        0,
+        due.billedAmountMinor - (due.paidAmountMinor + due.waivedAmountMinor)
+      );
+      if (pendingMinor <= 0) continue;
+
+      totalPendingMinor += pendingMinor;
+      const assigned = c.assignedAgentId as unknown as { name?: string } | undefined;
+
+      pendingClients.push({
+        clientId: c._id.toString(),
+        clientCode: c.clientCode,
+        name: c.name,
+        phone: c.phone,
+        pendingMinor,
+        status: due.status,
+        agentName: assigned?.name,
+      });
+    }
+
+    if (pendingClients.length === 0) {
+      return {
+        triggered: false,
+        pendingCount: 0,
+        totalPendingMinor: 0,
+        reason: 'No active clients pending payment this month',
+      };
+    }
+
+    pendingClients.sort((a, b) => b.pendingMinor - a.pendingMinor);
+
+    const monthLabel = new Date(year, month - 1, 1).toLocaleString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const previewItems = pendingClients
+      .slice(0, 6)
+      .map((item) => `${item.name} (${item.clientCode} — ${format(item.pendingMinor)})`)
+      .join(', ');
+    const remainingText =
+      pendingClients.length > 6 ? `, and ${pendingClients.length - 6} more` : '';
+
+    const notification = await this.createNotification({
+      recipientRole: UserRole.SUPER_ADMIN,
+      title: `Month-End Pending Alert: ${pendingClients.length} Uncollected Client${
+        pendingClients.length === 1 ? '' : 's'
+      } (${monthLabel})`,
+      message: `${pendingClients.length} client${
+        pendingClients.length === 1 ? ' has' : 's have'
+      } not paid for ${monthLabel} (Total Pending: ${format(
+        totalPendingMinor
+      )}): ${previewItems}${remainingText}.`,
+      type: 'MONTH_END_PENDING',
+      severity: dayOfMonth >= daysInMonth ? 'CRITICAL' : 'WARNING',
+      bypassPreferenceCheck: options.force ? true : false,
+      metadata: {
+        year,
+        month,
+        monthLabel,
+        pendingCount: pendingClients.length,
+        totalPendingMinor,
+        pendingClients,
+      },
+    });
+
+    return {
+      triggered: Boolean(notification),
+      pendingCount: pendingClients.length,
+      totalPendingMinor,
+      notification,
+    };
+  }
+
+  /**
+   * Sends a live diagnostic test notification to verify SSE delivery, toast, desktop push, and chime tone.
+   */
+  async sendTestNotification(userId: Types.ObjectId): Promise<NotificationDocument | null> {
+    const cfg = await this.getEffectiveConfig();
+    return this.createNotification({
+      recipientId: userId,
+      title: 'Live Notification & Chime Test',
+      message: `Real-time alert stream connected cleanly (Default tone: "${cfg.defaultTone}", Sound: ${
+        cfg.soundEnabled ? 'Enabled' : 'Muted'
+      }).`,
+      type: 'SYSTEM',
+      severity: 'SUCCESS',
+      bypassPreferenceCheck: true,
+      metadata: {
+        isTest: true,
+        tone: cfg.defaultTone,
+        soundEnabled: cfg.soundEnabled,
+      },
+    });
+  }
+
+  /**
+   * Sends Web Push notifications to all active users assigned a target role.
+   */
+  async sendPushToRole(
+    role: UserRole,
+    payload: { title: string; body: string; url?: string }
+  ): Promise<void> {
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+      return;
+    }
+
+    try {
+      const users = await UserModel.find({
+        role,
+        status: UserStatus.ACTIVE,
+        $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
+      })
+        .select('_id')
+        .lean();
+
+      for (const u of users) {
+        await this.sendPushToUser(u._id as Types.ObjectId, payload);
+      }
+    } catch (err) {
+      logger.error({ err, role, msg: 'Error dispatching web push to role' });
+    }
   }
 
   /**

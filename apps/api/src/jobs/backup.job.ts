@@ -1,6 +1,8 @@
 import cron from 'node-cron';
 import { databaseService } from '../modules/database/database.service.js';
+import { notificationService } from '../modules/notifications/notification.service.js';
 import { getSettings } from '../modules/settings/setting.model.js';
+import { UserRole } from '@cabledesk/shared';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 
@@ -41,8 +43,36 @@ export function startBackupCron(): cron.ScheduledTask {
           filename: record.filename,
           sizeMB: record.sizeMB,
         });
+
+        await notificationService
+          .createNotification({
+            recipientRole: UserRole.SUPER_ADMIN,
+            title: 'Automated Database Backup Completed',
+            message: `Scheduled backup "${record.filename}" (${record.sizeMB} MB, ${record.documentCount} docs) completed${
+              record.driveUploaded ? ' and uploaded to Google Drive' : ''
+            }.`,
+            type: 'BACKUP_SUCCESS',
+            severity: 'SUCCESS',
+            metadata: {
+              filename: record.filename,
+              sizeMB: record.sizeMB,
+              driveUploaded: record.driveUploaded,
+            },
+          })
+          .catch(() => {});
       } catch (err) {
         logger.error({ err, msg: 'Scheduled database backup job failed' });
+        await notificationService
+          .createNotification({
+            recipientRole: UserRole.SUPER_ADMIN,
+            title: 'Automated Database Backup Failed',
+            message: `Scheduled backup encountered an error: ${
+              err instanceof Error ? err.message : 'Unknown backup failure'
+            }`,
+            type: 'BACKUP_FAILURE',
+            severity: 'CRITICAL',
+          })
+          .catch(() => {});
       }
     })();
   });

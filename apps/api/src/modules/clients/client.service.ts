@@ -940,9 +940,11 @@ export class ClientService {
     try {
       await notificationService.createNotification({
         recipientRole: UserRole.SUPER_ADMIN,
-        title: 'Payment Correction Requested',
-        message: `${actor?.name || 'Field Agent'} requested payment correction for ${client.name} (${client.clientCode}): "${reason.trim()}"`,
-        type: 'SYSTEM',
+        title: `Collection Edit Request: ${client.name} (${client.clientCode})`,
+        message: `${actor?.name || 'Field Agent'} requested an edit to payment ${
+          targetPayment?.receiptNo ? `(${targetPayment.receiptNo})` : ''
+        } for ${client.name} (${client.clientCode}). Reason: "${reason.trim()}"`,
+        type: 'COLLECTION_EDIT_REQUEST',
         severity: 'WARNING',
         metadata: {
           clientId: client._id.toString(),
@@ -950,8 +952,11 @@ export class ClientService {
           clientCode: client.clientCode,
           paymentId: targetPayment?._id?.toString(),
           receiptNo: targetPayment?.receiptNo,
+          amountMinor: targetPayment?.amountReceivedMinor,
+          targetMonth: targetPayment?.targetMonth,
           requestedBy: actorId.toString(),
           agentName: actor?.name || 'Field Agent',
+          reason: reason.trim(),
         },
       });
     } catch {
@@ -1371,6 +1376,32 @@ export class ClientService {
       });
 
       await session.commitTransaction();
+
+      if (preview.creditedToWalletMinor > 0) {
+        try {
+          await notificationService.createNotification({
+            recipientRole: UserRole.SUPER_ADMIN,
+            title: `Wallet Excess Credited on Correction: ${clientDoc.name}`,
+            message: `${actor?.name || 'Staff'} updated payment to ${format(input.amountMinor)} for ${clientDoc.name} (${clientDoc.clientCode}) via ${newReceiptNo}. Excess ${format(preview.creditedToWalletMinor)} added to wallet (Balance: ${format(preview.walletBalanceAfterMinor)}).`,
+            type: 'WALLET_CREDIT',
+            severity: 'SUCCESS',
+            metadata: {
+              clientId: clientDoc._id.toString(),
+              clientCode: clientDoc.clientCode,
+              clientName: clientDoc.name,
+              paymentId: newPayment._id.toString(),
+              receiptNo: newReceiptNo,
+              collectedAmountMinor: input.amountMinor,
+              creditedToWalletMinor: preview.creditedToWalletMinor,
+              walletBalanceAfterMinor: preview.walletBalanceAfterMinor,
+              actorId: actorId.toString(),
+              agentName: actor?.name || 'Staff',
+            },
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
 
       const populatedClient = await this.clientRepo.findByIdWithDetails(clientDoc._id);
       return {

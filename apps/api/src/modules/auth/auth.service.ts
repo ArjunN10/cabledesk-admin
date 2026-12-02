@@ -13,6 +13,7 @@ import {
   generateRecoveryCodes,
 } from '../../core/security/totp.js';
 import { createAuditLog } from '../audit/audit.service.js';
+import { notificationService } from '../notifications/notification.service.js';
 import { AppError } from '../../core/errors/app-error.js';
 import { UserRole, UserStatus } from '@cabledesk/shared';
 import type { LoginInput, ChangePasswordInput, UpdateProfileInput } from './auth.schema.js';
@@ -171,6 +172,27 @@ export class AuthService {
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
+
+    if (user.role === UserRole.COLLECTION_AGENT) {
+      try {
+        await notificationService.createNotification({
+          recipientRole: UserRole.SUPER_ADMIN,
+          title: `Agent Logged In: ${user.name}`,
+          message: `Collection Agent ${user.name} (${user.email}) signed into the portal.`,
+          type: 'AGENT_LOGIN',
+          severity: 'INFO',
+          metadata: {
+            agentId: user._id.toString(),
+            agentName: user.name,
+            agentEmail: user.email,
+            ip: meta.ip,
+            occurredAt: new Date().toISOString(),
+          },
+        });
+      } catch {
+        // Non-fatal: login must still succeed if notification dispatch fails
+      }
+    }
 
     return {
       accessToken,
@@ -337,12 +359,48 @@ export class AuthService {
     };
   }
 
-  async logout(rawRefreshToken?: string, userId?: string): Promise<void> {
+  async logout(
+    rawRefreshToken?: string,
+    userId?: string,
+    meta?: { ip?: string; userAgent?: string }
+  ): Promise<void> {
+    let resolvedUserId = userId;
+
     if (rawRefreshToken) {
       const tokenHash = hashToken(rawRefreshToken);
+      if (!resolvedUserId) {
+        const session = await this.authRepo.findSessionByHash(tokenHash);
+        if (session?.userId) {
+          resolvedUserId = session.userId.toString();
+        }
+      }
       await this.authRepo.revokeSession(tokenHash);
-    } else if (userId) {
-      await this.authRepo.revokeAllUserSessions(userId);
+    } else if (resolvedUserId) {
+      await this.authRepo.revokeAllUserSessions(resolvedUserId);
+    }
+
+    if (resolvedUserId) {
+      try {
+        const user = await this.userRepo.findById(resolvedUserId);
+        if (user && !user.deletedAt && user.role === UserRole.COLLECTION_AGENT) {
+          await notificationService.createNotification({
+            recipientRole: UserRole.SUPER_ADMIN,
+            title: `Agent Logged Out: ${user.name}`,
+            message: `Collection Agent ${user.name} (${user.email}) signed out of the portal.`,
+            type: 'AGENT_LOGOUT',
+            severity: 'INFO',
+            metadata: {
+              agentId: user._id.toString(),
+              agentName: user.name,
+              agentEmail: user.email,
+              ip: meta?.ip,
+              occurredAt: new Date().toISOString(),
+            },
+          });
+        }
+      } catch {
+        // Non-fatal
+      }
     }
   }
 

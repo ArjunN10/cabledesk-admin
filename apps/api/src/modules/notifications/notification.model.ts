@@ -1,18 +1,26 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import { UserRole } from '@cabledesk/shared';
+import { UserRole, type NotificationCategoryType } from '@cabledesk/shared';
 
-export type NotificationType =
-  | 'SUSPENSION'
-  | 'REINSTATEMENT'
-  | 'MONTHLY_DUE_UNPAID'
-  | 'MULTI_MONTH_OVERDUE'
-  | 'OVERDUE'
-  | 'RECONCILIATION_MISMATCH'
-  | 'BACKUP_SUCCESS'
-  | 'BACKUP_FAILURE'
-  | 'SYSTEM';
+export type NotificationType = NotificationCategoryType;
 
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
+
+const NOTIFICATION_TYPE_VALUES: NotificationType[] = [
+  'SUSPENSION',
+  'REINSTATEMENT',
+  'MONTHLY_DUE_UNPAID',
+  'MULTI_MONTH_OVERDUE',
+  'OVERDUE',
+  'RECONCILIATION_MISMATCH',
+  'BACKUP_SUCCESS',
+  'BACKUP_FAILURE',
+  'AGENT_LOGIN',
+  'AGENT_LOGOUT',
+  'WALLET_CREDIT',
+  'COLLECTION_EDIT_REQUEST',
+  'MONTH_END_PENDING',
+  'SYSTEM',
+];
 
 export interface INotification {
   recipientId?: Types.ObjectId;
@@ -38,17 +46,7 @@ const NotificationSchema = new Schema<NotificationDocument>(
     message: { type: String, required: true, trim: true },
     type: {
       type: String,
-      enum: [
-        'SUSPENSION',
-        'REINSTATEMENT',
-        'MONTHLY_DUE_UNPAID',
-        'MULTI_MONTH_OVERDUE',
-        'OVERDUE',
-        'RECONCILIATION_MISMATCH',
-        'BACKUP_SUCCESS',
-        'BACKUP_FAILURE',
-        'SYSTEM',
-      ],
+      enum: NOTIFICATION_TYPE_VALUES,
       default: 'SYSTEM',
       index: true,
     },

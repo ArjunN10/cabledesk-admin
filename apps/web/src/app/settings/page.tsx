@@ -14,8 +14,15 @@ import {
   DEFAULT_WHATSAPP_CABLE_TEMPLATE,
   DEFAULT_WHATSAPP_INTERNET_TEMPLATE,
   DEFAULT_WHATSAPP_BOTH_TEMPLATE,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type NotificationSettingsConfig,
+  type NotificationToneId,
   ReminderTemplatesConfig,
 } from '@cabledesk/shared';
+import {
+  NOTIFICATION_TONE_OPTIONS,
+  playNotificationTone,
+} from '@/lib/notification-sound';
 import { toast } from 'sonner';
 import {
   Settings,
@@ -52,9 +59,16 @@ import {
   Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
+  Bell,
+  Volume2,
+  VolumeX,
+  Play,
+  Send,
+  UserCheck,
+  Wallet,
 } from 'lucide-react';
 
-type SettingsCategoryId = 'branding' | 'billing' | 'notifications' | 'storage' | 'backups';
+type SettingsCategoryId = 'branding' | 'billing' | 'notifications' | 'alerts' | 'storage' | 'backups';
 
 interface SettingsCategoryMeta {
   id: SettingsCategoryId;
@@ -85,6 +99,13 @@ const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
     shortLabel: 'Templates',
     subtitle: 'WhatsApp & SMS reminders with live preview',
     icon: MessageSquare,
+  },
+  {
+    id: 'alerts',
+    label: 'Notifications & Audio',
+    shortLabel: 'Alerts',
+    subtitle: 'Dashboard/system toggles, tones & event triggers',
+    icon: Bell,
   },
   {
     id: 'storage',
@@ -251,6 +272,7 @@ interface SettingsData {
   googleDriveFolderId?: string;
   googleDriveEmail?: string;
   deleteLocalAfterDriveUpload?: boolean;
+  notificationsConfig?: Partial<NotificationSettingsConfig>;
 }
 
 export default function SettingsPage() {
@@ -308,6 +330,26 @@ export default function SettingsPage() {
   } | null>(null);
   const [copiedServiceEmail, setCopiedServiceEmail] = useState(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('branding');
+
+  // Notification & Audio Settings
+  const [notifConfig, setNotifConfig] = useState<NotificationSettingsConfig>(
+    DEFAULT_NOTIFICATION_SETTINGS
+  );
+  const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>(
+    'default'
+  );
+  const [isSendingTestNotif, setIsSendingTestNotif] = useState(false);
+  const [isScanningMonthEnd, setIsScanningMonthEnd] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if ('Notification' in window) {
+        setBrowserPermission(Notification.permission);
+      } else {
+        setBrowserPermission('unsupported');
+      }
+    }
+  }, []);
 
   const hasUnsavedDriveChanges = Boolean(
     backupStatus &&
@@ -402,6 +444,10 @@ export default function SettingsPage() {
         setGoogleDriveFolderId(s.googleDriveFolderId || '');
         setGoogleDriveEmail(s.googleDriveEmail || '');
         setDeleteLocalAfterDriveUpload(s.deleteLocalAfterDriveUpload ?? false);
+        setNotifConfig({
+          ...DEFAULT_NOTIFICATION_SETTINGS,
+          ...(s.notificationsConfig || {}),
+        });
       }
     } catch {
       toast.error('Failed to load settings');
@@ -640,6 +686,7 @@ export default function SettingsPage() {
           googleDriveFolderId: googleDriveFolderId.trim(),
           googleDriveEmail: googleDriveEmail.trim(),
           deleteLocalAfterDriveUpload,
+          notificationsConfig: notifConfig,
         }),
       });
 
@@ -657,6 +704,70 @@ export default function SettingsPage() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleRequestBrowserNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      toast.error('This browser does not support Desktop Notifications.');
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setBrowserPermission(result);
+      if (result === 'granted') {
+        toast.success('Desktop notifications enabled on this browser!');
+      } else if (result === 'denied') {
+        toast.warning('Desktop notifications were blocked. Enable them in browser site settings.');
+      }
+    } catch {
+      toast.error('Unable to request notification permission.');
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    setIsSendingTestNotif(true);
+    try {
+      const res = await apiClient('/api/v1/notifications/test', { method: 'POST' });
+      if (res.success) {
+        toast.success('Test notification triggered via live SSE stream!');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to send test notification';
+      toast.error(msg);
+    } finally {
+      setIsSendingTestNotif(false);
+    }
+  };
+
+  const handleScanMonthEndPending = async () => {
+    setIsScanningMonthEnd(true);
+    try {
+      const res = await apiClient<{ pendingCount: number; triggered: boolean; reason?: string }>(
+        '/api/v1/notifications/month-end-scan',
+        { method: 'POST' }
+      );
+      if (res.success) {
+        if (res.data.pendingCount > 0) {
+          toast.success(
+            res.message || `Month-end alert generated for ${res.data.pendingCount} unpaid client(s).`
+          );
+        } else {
+          toast.info(res.data.reason || 'All clients have paid for the current month!');
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to run month-end scan';
+      toast.error(msg);
+    } finally {
+      setIsScanningMonthEnd(false);
+    }
+  };
+
+  const updateNotifField = <K extends keyof NotificationSettingsConfig>(
+    key: K,
+    value: NotificationSettingsConfig[K]
+  ) => {
+    setNotifConfig((prev) => ({ ...prev, [key]: value }));
   };
 
   const currentTemplate = useMemo(() => {
@@ -1502,7 +1613,496 @@ export default function SettingsPage() {
           </div>
             )}
 
-          {/* Section 4: Database Architecture & Storage Metrics */}
+            {/* Section 4: System & Dashboard Notification Engine + Audio Tones */}
+            {activeCategory === 'alerts' && (
+              <div className="space-y-5 animate-in fade-in duration-200">
+                <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500">
+                        <Bell className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                          System, Dashboard &amp; Live Audio Notifications
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Control real-time dashboard alerts, OS system push notifications, chime tones, and event rules
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleSendTestNotification()}
+                        disabled={isSendingTestNotif}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {isSendingTestNotif ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>Send Live Test Alert</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Primary Channel Switches (True / False) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {/* 1. Dashboard Notifications */}
+                    <div className="p-4 rounded-2xl glass-card flex flex-col justify-between gap-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              Dashboard Notifications
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-full ${
+                                notifConfig.dashboardNotificationsEnabled
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                              }`}
+                            >
+                              {notifConfig.dashboardNotificationsEnabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                            Live in-app toast banners, header bell counter, and real-time inbox feed
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={notifConfig.dashboardNotificationsEnabled}
+                          onClick={() =>
+                            updateNotifField(
+                              'dashboardNotificationsEnabled',
+                              !notifConfig.dashboardNotificationsEnabled
+                            )
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors ${
+                            notifConfig.dashboardNotificationsEnabled
+                              ? 'bg-emerald-500'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                              notifConfig.dashboardNotificationsEnabled ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2. System Notifications */}
+                    <div className="p-4 rounded-2xl glass-card flex flex-col justify-between gap-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              System Notifications
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-full ${
+                                notifConfig.systemNotificationsEnabled
+                                  ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                                  : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                              }`}
+                            >
+                              {notifConfig.systemNotificationsEnabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                            OS desktop/PWA Web Push popups and automated scheduled background scans
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={notifConfig.systemNotificationsEnabled}
+                          onClick={() =>
+                            updateNotifField(
+                              'systemNotificationsEnabled',
+                              !notifConfig.systemNotificationsEnabled
+                            )
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors ${
+                            notifConfig.systemNotificationsEnabled
+                              ? 'bg-cyan-500'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                              notifConfig.systemNotificationsEnabled ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. Notification Sound */}
+                    <div className="p-4 rounded-2xl glass-card flex flex-col justify-between gap-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            {notifConfig.soundEnabled ? (
+                              <Volume2 className="w-3.5 h-3.5 text-indigo-500" />
+                            ) : (
+                              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                            )}
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              Notification Sound
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-full ${
+                                notifConfig.soundEnabled
+                                  ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                                  : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                              }`}
+                            >
+                              {notifConfig.soundEnabled ? 'Sound On' : 'Muted'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                            Play the selected chime whenever a live notification arrives
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={notifConfig.soundEnabled}
+                          onClick={() => updateNotifField('soundEnabled', !notifConfig.soundEnabled)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors ${
+                            notifConfig.soundEnabled
+                              ? 'bg-indigo-500'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                              notifConfig.soundEnabled ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Custom Notification Tone Picker & Preview Studio */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Volume2 className="w-4 h-4 text-cyan-500" />
+                          <span>Default Notification Chime Tone</span>
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Select the default chime played for live alerts and click preview to audition any tone
+                        </p>
+                      </div>
+
+                      {!notifConfig.soundEnabled && (
+                        <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-full self-start sm:self-auto">
+                          Sound currently muted — toggle Notification Sound above to enable
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {NOTIFICATION_TONE_OPTIONS.map((tone) => {
+                        const isSelected = notifConfig.defaultTone === tone.id;
+                        return (
+                          <div
+                            key={tone.id}
+                            onClick={() => updateNotifField('defaultTone', tone.id as NotificationToneId)}
+                            className={`p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                              isSelected
+                                ? 'bg-cyan-500/15 border-cyan-500/45 shadow-sm'
+                                : 'bg-white/70 dark:bg-white/[0.02] border-slate-200/80 dark:border-white/10 hover:border-cyan-400/40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                  {tone.label}
+                                </span>
+                                {isSelected && (
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-full bg-cyan-500 text-white">
+                                    Default
+                                  </span>
+                                )}
+                                {!isSelected && tone.badge && (
+                                  <span
+                                    className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-full ${
+                                      tone.badge.includes('Loud')
+                                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/25'
+                                        : tone.badge.includes('Long')
+                                        ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25'
+                                        : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {tone.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                                {tone.tagline}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void playNotificationTone(tone.id);
+                              }}
+                              className="p-2 rounded-xl bg-slate-200/70 dark:bg-white/10 hover:bg-cyan-500 text-slate-700 dark:text-slate-200 hover:text-white transition shrink-0 cursor-pointer"
+                              title={`Preview ${tone.label}`}
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Event-Level Notification Rules */}
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                          Super Admin Live Event &amp; Billing Triggers
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Choose which live operations immediately generate notifications for the Super Admin
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleScanMonthEndPending()}
+                        disabled={isScanningMonthEnd}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                      >
+                        {isScanningMonthEnd ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>Run Month-End Pending Check</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {/* Agent Login / Logout */}
+                      <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl glass-card cursor-pointer">
+                        <div className="flex items-start gap-2.5">
+                          <UserCheck className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              Collection Agent Login &amp; Logout Alerts
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Instant live alert to Super Admin every time a field agent signs in or logs out
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifConfig.notifyAgentAuthActivity}
+                          onChange={(e) =>
+                            updateNotifField('notifyAgentAuthActivity', e.target.checked)
+                          }
+                          className="w-4 h-4 rounded accent-cyan-500 shrink-0"
+                        />
+                      </label>
+
+                      {/* Wallet Excess Credit */}
+                      <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl glass-card cursor-pointer">
+                        <div className="flex items-start gap-2.5">
+                          <Wallet className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              Wallet Excess Payment Credits
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Notify immediately when collected excess cash or top-up is added to client wallet
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifConfig.notifyWalletExcessCredit}
+                          onChange={(e) =>
+                            updateNotifField('notifyWalletExcessCredit', e.target.checked)
+                          }
+                          className="w-4 h-4 rounded accent-cyan-500 shrink-0"
+                        />
+                      </label>
+
+                      {/* Collection Edit Request */}
+                      <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl glass-card cursor-pointer">
+                        <div className="flex items-start gap-2.5">
+                          <Shield className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              Agent Collection Edit Requests
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Dedicated instant alert when an agent asks approval to modify a collected payment
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifConfig.notifyCollectionEditRequest}
+                          onChange={(e) =>
+                            updateNotifField('notifyCollectionEditRequest', e.target.checked)
+                          }
+                          className="w-4 h-4 rounded accent-cyan-500 shrink-0"
+                        />
+                      </label>
+
+                      {/* Overdue & Multi-month alerts */}
+                      <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl glass-card cursor-pointer">
+                        <div className="flex items-start gap-2.5">
+                          <Clock className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              Overdue &amp; Multi-Month Delinquency Alerts
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Daily grace-period expiry and critical multi-month unpaid warnings
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifConfig.notifyOverdueAlerts}
+                          onChange={(e) => updateNotifField('notifyOverdueAlerts', e.target.checked)}
+                          className="w-4 h-4 rounded accent-cyan-500 shrink-0"
+                        />
+                      </label>
+
+                      {/* Backup Events */}
+                      <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl glass-card cursor-pointer">
+                        <div className="flex items-start gap-2.5">
+                          <HardDrive className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              Automated Backup Success &amp; Failure
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Alert Super Admin after scheduled archive completion or Drive sync errors
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifConfig.notifyBackupEvents}
+                          onChange={(e) => updateNotifField('notifyBackupEvents', e.target.checked)}
+                          className="w-4 h-4 rounded accent-cyan-500 shrink-0"
+                        />
+                      </label>
+
+                      {/* Month-End Pending Collection Alert + Days Selector */}
+                      <div className="p-3.5 rounded-2xl glass-card space-y-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-start gap-2.5">
+                            <Calendar className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                                Month-End Unpaid Clients List Alert
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Sends an end-of-month consolidated alert naming clients not yet paid
+                              </span>
+                            </div>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={notifConfig.notifyMonthEndPending}
+                            onChange={(e) =>
+                              updateNotifField('notifyMonthEndPending', e.target.checked)
+                            }
+                            className="w-4 h-4 rounded accent-cyan-500 shrink-0 cursor-pointer"
+                          />
+                        </div>
+
+                        {notifConfig.notifyMonthEndPending && (
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px]">
+                            <span className="text-slate-600 dark:text-slate-300 font-medium">
+                              Alert timing window:
+                            </span>
+                            <select
+                              value={notifConfig.monthEndAlertDaysBefore}
+                              onChange={(e) =>
+                                updateNotifField('monthEndAlertDaysBefore', Number(e.target.value))
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white"
+                            >
+                              <option value={1}>On exact last day of month</option>
+                              <option value={3}>Last 3 days of month</option>
+                              <option value={5}>Last 5 days of month</option>
+                              <option value={7}>Last 7 days of month</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Browser OS Notification Permission Card */}
+                  <div className="p-4 rounded-2xl bg-indigo-500/5 border border-indigo-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Browser Desktop / OS Push Permission
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            browserPermission === 'granted'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : browserPermission === 'denied'
+                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {browserPermission === 'granted'
+                            ? 'Authorized'
+                            : browserPermission === 'denied'
+                            ? 'Blocked'
+                            : browserPermission === 'unsupported'
+                            ? 'Unsupported'
+                            : 'Not Requested'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Allows real-time OS popups even while CableDesk CRM is minimized or in another tab
+                      </p>
+                    </div>
+
+                    {browserPermission !== 'granted' && browserPermission !== 'unsupported' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestBrowserNotifications()}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer shrink-0"
+                      >
+                        Enable Browser Alerts
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* Section 5: Database Architecture & Storage Metrics */}
             {activeCategory === 'storage' && (
               <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-5 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">

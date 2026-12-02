@@ -166,7 +166,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
-      await apiClient('/api/v1/auth/logout', { method: 'POST' });
+      const storedRefreshToken = tokenManager.getRefreshToken();
+      await apiClient('/api/v1/auth/logout', {
+        method: 'POST',
+        body: storedRefreshToken ? JSON.stringify({ refreshToken: storedRefreshToken }) : undefined,
+      });
     } catch {
       // Ignore network errors on logout
     } finally {

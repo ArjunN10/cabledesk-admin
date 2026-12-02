@@ -5,11 +5,17 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useBrand } from '@/lib/brand-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, tokenManager } from '@/lib/api-client';
+import { playNotificationTone, unlockNotificationAudio } from '@/lib/notification-sound';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { InstallPwaButton } from '@/components/InstallPwaButton';
 import { Tooltip, TooltipProvider } from '@/components/Tooltip';
-import { UserRole } from '@cabledesk/shared';
+import {
+  UserRole,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type NotificationSettingsConfig,
+} from '@cabledesk/shared';
+import { toast } from 'sonner';
 import {
   Tv,
   LayoutDashboard,
@@ -65,6 +71,7 @@ interface HeaderNotificationItem {
   title: string;
   message: string;
   type: string;
+  severity?: 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
   read: boolean;
   createdAt: string;
   metadata?: {
@@ -76,6 +83,12 @@ interface HeaderNotificationItem {
     month?: number;
     [key: string]: string | number | boolean | undefined;
   };
+}
+
+function buildApiStreamUrl(endpoint: string): string {
+  const rawBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+  const baseWithoutV1 = rawBase.endsWith('/api/v1') ? rawBase.slice(0, -7) : rawBase;
+  return `${baseWithoutV1}${endpoint}`;
 }
 
 let sidebarCountsCache: {
@@ -188,6 +201,232 @@ export function AppShell({ children }: AppShellProps) {
       // Non-blocking
     }
   }, [user]);
+
+  const notifConfigRef = useRef<NotificationSettingsConfig>(DEFAULT_NOTIFICATION_SETTINGS);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+
+  // Unlock browser AudioContext smoothly on first user interaction
+  useEffect(() => {
+    const handleUnlock = () => {
+      void unlockNotificationAudio();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { once: true });
+    window.addEventListener('keydown', handleUnlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  // Load initial notification settings & listen to live SSE stream
+  useEffect(() => {
+    if (!user?.id) return;
+
+    let cancelled = false;
+    let controller: AbortController | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadInitialConfig = async () => {
+      try {
+        const res = await apiClient<{ notificationsConfig?: Partial<NotificationSettingsConfig> }>(
+          '/api/v1/settings'
+        );
+        if (!cancelled && res.success && res.data?.notificationsConfig) {
+          notifConfigRef.current = {
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            ...res.data.notificationsConfig,
+          };
+        }
+      } catch {
+        // Use defaults
+      }
+    };
+
+    const handleLiveNotification = (notif: HeaderNotificationItem) => {
+      if (!notif?._id || seenNotifIdsRef.current.has(notif._id)) {
+        return;
+      }
+      seenNotifIdsRef.current.add(notif._id);
+
+      setHeaderNotifs((prev) => {
+        if (prev.some((p) => p._id === notif._id)) return prev;
+        return [notif, ...prev].slice(0, 6);
+      });
+      setUnreadNotifCount((prev) => prev + 1);
+
+      window.dispatchEvent(
+        new CustomEvent('cabledesk:notification_received', { detail: notif })
+      );
+
+      const cfg = notifConfigRef.current;
+
+      if (cfg.soundEnabled && (cfg.dashboardNotificationsEnabled || cfg.systemNotificationsEnabled)) {
+        void playNotificationTone(cfg.defaultTone);
+      }
+
+      if (cfg.dashboardNotificationsEnabled) {
+        const targetHref = notif.metadata?.clientId
+          ? `/clients/${notif.metadata.clientId}`
+          : '/notifications';
+
+        const toastOptions = {
+          description: notif.message,
+          duration: 6000,
+          action: {
+            label: notif.metadata?.clientId ? 'View Client' : 'View',
+            onClick: () => router.push(targetHref),
+          },
+        };
+
+        if (notif.severity === 'CRITICAL') {
+          toast.error(notif.title, toastOptions);
+        } else if (notif.severity === 'WARNING') {
+          toast.warning(notif.title, toastOptions);
+        } else if (notif.severity === 'SUCCESS') {
+          toast.success(notif.title, toastOptions);
+        } else {
+          toast.info(notif.title, toastOptions);
+        }
+      }
+
+      if (
+        cfg.systemNotificationsEnabled &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        document.visibilityState !== 'visible'
+      ) {
+        try {
+          const osNotif = new Notification(notif.title, {
+            body: notif.message,
+            icon: '/icons/icon-192.png',
+            tag: notif._id,
+          });
+          osNotif.onclick = () => {
+            window.focus();
+            router.push(
+              notif.metadata?.clientId ? `/clients/${notif.metadata.clientId}` : '/notifications'
+            );
+            osNotif.close();
+          };
+        } catch {
+          // Ignore environments that restrict inline Notification constructor
+        }
+      }
+    };
+
+    const connectStream = async (retryDelayMs = 2000) => {
+      if (cancelled) return;
+      controller = new AbortController();
+
+      try {
+        const token = tokenManager.getAccessToken();
+        const headers: Record<string, string> = { Accept: 'text/event-stream' };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+
+        const response = await fetch(buildApiStreamUrl('/api/v1/notifications/stream'), {
+          method: 'GET',
+          headers,
+          credentials: 'include',
+          signal: controller.signal,
+        });
+
+        if (response.status === 401) {
+          // Trigger silent token refresh via standard apiClient before retrying
+          await apiClient('/api/v1/notifications/unread-count').catch(() => {});
+          if (!cancelled) {
+            reconnectTimer = setTimeout(() => void connectStream(4000), 1500);
+          }
+          return;
+        }
+
+        if (!response.ok || !response.body) {
+          if (!cancelled) {
+            reconnectTimer = setTimeout(
+              () => void connectStream(Math.min(30000, retryDelayMs * 1.5)),
+              retryDelayMs
+            );
+          }
+          return;
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            const trimmed = frame.trim();
+            if (!trimmed || trimmed.startsWith(':')) continue;
+
+            let eventName = 'message';
+            let dataPayload = '';
+            for (const line of trimmed.split('\n')) {
+              if (line.startsWith('event:')) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataPayload += line.slice(5).trim();
+              }
+            }
+
+            if (!dataPayload) continue;
+            try {
+              const parsed = JSON.parse(dataPayload);
+              if (eventName === 'connected') {
+                if (typeof parsed.unreadCount === 'number') {
+                  setUnreadNotifCount(parsed.unreadCount);
+                }
+                if (parsed.notificationsConfig) {
+                  notifConfigRef.current = {
+                    ...DEFAULT_NOTIFICATION_SETTINGS,
+                    ...parsed.notificationsConfig,
+                  };
+                }
+              } else if (eventName === 'settings_updated' && parsed.notificationsConfig) {
+                notifConfigRef.current = {
+                  ...DEFAULT_NOTIFICATION_SETTINGS,
+                  ...parsed.notificationsConfig,
+                };
+              } else if (eventName === 'notification') {
+                handleLiveNotification(parsed as HeaderNotificationItem);
+              }
+            } catch {
+              // Ignore malformed SSE JSON frame
+            }
+          }
+        }
+
+        if (!cancelled) {
+          reconnectTimer = setTimeout(() => void connectStream(2500), 2500);
+        }
+      } catch {
+        if (!cancelled && !controller?.signal.aborted) {
+          reconnectTimer = setTimeout(
+            () => void connectStream(Math.min(30000, retryDelayMs * 1.5)),
+            retryDelayMs
+          );
+        }
+      }
+    };
+
+    void loadInitialConfig();
+    void connectStream();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      controller?.abort();
+    };
+  }, [user?.id, router]);
 
   useEffect(() => {
     void fetchHeaderNotifications();
@@ -977,10 +1216,52 @@ export function AppShell({ children }: AppShellProps) {
                         </div>
                       ) : (
                         headerNotifs.map((n) => {
-                          const isMultiMonth = n.type === 'MULTI_MONTH_OVERDUE';
-                          const isSuspension = n.type === 'SUSPENSION';
-                          const isReinstated = n.type === 'REINSTATEMENT';
-                          const isDue = n.type === 'MONTHLY_DUE_UNPAID' || n.type === 'OVERDUE';
+                          const badgeMap: Record<string, { label: string; cls: string }> = {
+                            MULTI_MONTH_OVERDUE: {
+                              label: 'CRITICAL OVERDUE',
+                              cls: 'bg-rose-500/20 text-rose-600 dark:text-rose-400',
+                            },
+                            SUSPENSION: {
+                              label: 'SUSPENDED',
+                              cls: 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+                            },
+                            REINSTATEMENT: {
+                              label: 'REACTIVATED',
+                              cls: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400',
+                            },
+                            MONTHLY_DUE_UNPAID: {
+                              label: 'DUE UNPAID',
+                              cls: 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-400',
+                            },
+                            OVERDUE: {
+                              label: 'OVERDUE',
+                              cls: 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+                            },
+                            AGENT_LOGIN: {
+                              label: 'AGENT LOGIN',
+                              cls: 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+                            },
+                            AGENT_LOGOUT: {
+                              label: 'AGENT LOGOUT',
+                              cls: 'bg-slate-500/20 text-slate-600 dark:text-slate-300',
+                            },
+                            WALLET_CREDIT: {
+                              label: 'WALLET CREDIT',
+                              cls: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300',
+                            },
+                            COLLECTION_EDIT_REQUEST: {
+                              label: 'EDIT REQUEST',
+                              cls: 'bg-amber-500/20 text-amber-600 dark:text-amber-300',
+                            },
+                            MONTH_END_PENDING: {
+                              label: 'MONTH-END ALERT',
+                              cls: 'bg-rose-500/20 text-rose-600 dark:text-rose-300',
+                            },
+                          };
+                          const badgeInfo = badgeMap[n.type] || {
+                            label: n.type === 'BACKUP_SUCCESS' || n.type === 'BACKUP_FAILURE' ? 'BACKUP' : 'SYSTEM',
+                            cls: 'bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-slate-300',
+                          };
 
                           return (
                             <div
@@ -994,27 +1275,9 @@ export function AppShell({ children }: AppShellProps) {
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span
-                                  className={`text-[9px] font-mono uppercase tracking-wider font-bold px-1.5 py-0.2 rounded ${
-                                    isMultiMonth
-                                      ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                                      : isSuspension
-                                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-                                      : isReinstated
-                                      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                      : isDue
-                                      ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-400'
-                                      : 'bg-slate-200 dark:bg-white/10 text-slate-500'
-                                  }`}
+                                  className={`text-[9px] font-mono uppercase tracking-wider font-bold px-1.5 py-0.2 rounded ${badgeInfo.cls}`}
                                 >
-                                  {isMultiMonth
-                                    ? 'CRITICAL OVERDUE'
-                                    : isSuspension
-                                    ? 'SUSPENDED'
-                                    : isReinstated
-                                    ? 'REACTIVATED'
-                                    : isDue
-                                    ? 'DUE UNPAID'
-                                    : 'SYSTEM'}
+                                  {badgeInfo.label}
                                 </span>
 
                                 <span className="text-[9px] text-slate-400 font-mono">
