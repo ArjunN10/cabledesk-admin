@@ -27,7 +27,6 @@ import {
   Bell,
   Menu,
   X,
-  Smartphone,
   ExternalLink,
   ListFilter,
   UserPlus,
@@ -1238,21 +1237,6 @@ export function AppShell({ children }: AppShellProps) {
                       </div>
                     </div>
                   ))}
-                </div>
-
-                {/* Field Agent Portal Quick Switch */}
-                <div className="pt-1">
-                  <Link
-                    href="/agent"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-between px-4 py-3 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Smartphone className="w-4 h-4 text-emerald-500" />
-                      <span>Launch Field Agent Portal</span>
-                    </div>
-                    <ExternalLink className="w-4 h-4 text-emerald-500" />
-                  </Link>
                 </div>
 
                 {/* User & Logout Bar */}
