@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { formatMinor } from '@/components/Money';
-import { generateWhatsAppReminderUrl, type ReminderTemplatesConfig } from '@cabledesk/shared';
+import { useAuth } from '@/lib/auth-context';
+import { UserRole, generateWhatsAppReminderUrl, type ReminderTemplatesConfig } from '@cabledesk/shared';
 import { Phone, MessageCircle, MapPin, Wifi, Tv, ChevronRight, CreditCard } from 'lucide-react';
 
 export interface ClientCardProps {
@@ -32,6 +33,8 @@ export function ClientCard({
   onCollect,
   onView360,
 }: ClientCardProps) {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
   const hasDue = client.outstandingBalanceMinor > 0;
   const hasWallet = client.walletBalanceMinor > 0;
 
@@ -106,7 +109,7 @@ export function ClientCard({
           <Phone className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
         </a>
 
-        {client.whatsapp && (
+        {isSuperAdmin && client.whatsapp && (
           <a
             href={generateWhatsAppReminderUrl({
               template: whatsappTemplate,

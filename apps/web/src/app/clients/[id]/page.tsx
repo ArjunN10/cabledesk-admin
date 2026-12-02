@@ -636,19 +636,21 @@ export default function ClientProfileDashboardPage({
   const hasDue = client.outstandingBalanceMinor > 0;
   const hasWallet = client.walletBalanceMinor > 0;
 
-  const whatsappReminderUrl = generateWhatsAppReminderUrl({
-    templates: settings?.reminderTemplates,
-    phone: client.whatsapp || client.phone || '',
-    clientName: client.name,
-    clientCode: client.clientCode,
-    macId: macAddress || 'N/A',
-    amountMinor: client.outstandingBalanceMinor,
-    monthlyAmountMinor: client.monthlyAmountMinor,
-    serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
-    providerName: providerName,
-    address: client.address,
-    businessName: settings?.businessName || 'Digital Cable Vision',
-  });
+  const whatsappReminderUrl = isSuperAdmin
+    ? generateWhatsAppReminderUrl({
+        templates: settings?.reminderTemplates,
+        phone: client.whatsapp || client.phone || '',
+        clientName: client.name,
+        clientCode: client.clientCode,
+        macId: macAddress || 'N/A',
+        amountMinor: client.outstandingBalanceMinor,
+        monthlyAmountMinor: client.monthlyAmountMinor,
+        serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
+        providerName: providerName,
+        address: client.address,
+        businessName: settings?.businessName || 'Digital Cable Vision',
+      })
+    : '';
 
   return (
     <AppShell>
@@ -1850,28 +1852,30 @@ export default function ClientProfileDashboardPage({
                       </a>
                     </div>
 
-                    {/* WhatsApp */}
-                    <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-                        <MessageCircle className="w-3 h-3 text-emerald-500" />
-                        WhatsApp Number
-                      </span>
-                      {isSuperAdmin ? (
-                        <a
-                          href={`https://wa.me/${(client.whatsapp || client.phone).replace(/\D/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
-                        >
-                          <span>{client.whatsapp || client.phone}</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {client.whatsapp || client.phone}
+                    {/* WhatsApp (Hidden from Collection Agents) */}
+                    {user?.role !== UserRole.COLLECTION_AGENT && (
+                      <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
+                          {isSuperAdmin ? <MessageCircle className="w-3 h-3 text-emerald-500" /> : <Phone className="w-3 h-3 text-slate-400" />}
+                          WhatsApp Number
                         </span>
-                      )}
-                    </div>
+                        {isSuperAdmin ? (
+                          <a
+                            href={`https://wa.me/${(client.whatsapp || client.phone).replace(/\D/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+                          >
+                            <span>{client.whatsapp || client.phone}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : (
+                          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            {client.whatsapp || client.phone}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Physical Address */}
                     <div className="sm:col-span-2 p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] space-y-0.5">

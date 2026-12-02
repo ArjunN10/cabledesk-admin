@@ -295,7 +295,7 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
         setCompletedPayment({
           receiptNo: paymentData.receiptNo,
           id: paymentData._id,
-          whatsAppUrl: res.data.whatsAppUrl,
+          whatsAppUrl: isSuperAdmin ? res.data.whatsAppUrl : undefined,
           isOffline: false,
           amountMinor,
         });
@@ -358,21 +358,22 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
         }),
       });
 
-      const waUrl =
-        res.data.whatsAppUrl ||
-        generateWhatsAppReceiptUrl({
-          businessName: businessName || 'Digital Cable Vision',
-          receiptNo: res.data.payment.receiptNo,
-          date: new Date(),
-          clientName: client.name,
-          clientCode: client.clientCode,
-          phone: client.whatsapp || client.phone,
-          amountMinor,
-          paymentMethod: method,
-          periodText: `${now.toLocaleString('default', { month: 'long' })} ${currentYear}`,
-          walletBalanceMinor: client.walletBalanceMinor,
-          outstandingBalanceMinor: Math.max(0, client.outstandingBalanceMinor - amountMinor),
-        });
+      const waUrl = isSuperAdmin
+        ? res.data.whatsAppUrl ||
+          generateWhatsAppReceiptUrl({
+            businessName: businessName || 'Digital Cable Vision',
+            receiptNo: res.data.payment.receiptNo,
+            date: new Date(),
+            clientName: client.name,
+            clientCode: client.clientCode,
+            phone: client.whatsapp || client.phone,
+            amountMinor,
+            paymentMethod: method,
+            periodText: `${now.toLocaleString('default', { month: 'long' })} ${currentYear}`,
+            walletBalanceMinor: client.walletBalanceMinor,
+            outstandingBalanceMinor: Math.max(0, client.outstandingBalanceMinor - amountMinor),
+          })
+        : undefined;
 
       setCompletedPayment({
         receiptNo: res.data.payment.receiptNo,

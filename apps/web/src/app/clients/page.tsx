@@ -1244,19 +1244,21 @@ export default function ClientsPage() {
                         ? cableProvName
                         : internetProvName;
 
-                      const whatsappUrl = generateWhatsAppReminderUrl({
-                        templates: settings?.reminderTemplates,
-                        phone: client.whatsapp || client.phone || '',
-                        clientName: client.name,
-                        clientCode: client.clientCode,
-                        macId: mac || 'N/A',
-                        amountMinor: client.outstandingBalanceMinor,
-                        monthlyAmountMinor: client.monthlyAmountMinor,
-                        serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
-                        providerName: provName,
-                        address: client.address,
-                        businessName: settings?.businessName || 'Digital Cable Vision',
-                      });
+                      const whatsappUrl = isSuperAdmin
+                        ? generateWhatsAppReminderUrl({
+                            templates: settings?.reminderTemplates,
+                            phone: client.whatsapp || client.phone || '',
+                            clientName: client.name,
+                            clientCode: client.clientCode,
+                            macId: mac || 'N/A',
+                            amountMinor: client.outstandingBalanceMinor,
+                            monthlyAmountMinor: client.monthlyAmountMinor,
+                            serviceType: isBoth ? 'Both Bundle' : isCable ? 'Cable TV' : 'Internet',
+                            providerName: provName,
+                            address: client.address,
+                            businessName: settings?.businessName || 'Digital Cable Vision',
+                          })
+                        : '';
 
                       return (
                         <tr key={client._id} className="hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition">
