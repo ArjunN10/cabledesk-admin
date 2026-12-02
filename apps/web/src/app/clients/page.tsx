@@ -112,6 +112,7 @@ export default function ClientsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DUE' | 'PAID' | 'WALLET'>('ALL');
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<'ALL' | ServiceType>('ALL');
   const [collectionTypeFilter, setCollectionTypeFilter] = useState<'ALL' | 'AGENT' | 'ONLINE'>('ALL');
+  const [accountStatusFilter, setAccountStatusFilter] = useState<'ALL' | ClientStatus>('ALL');
   const [sortBy, setSortBy] = useState<ClientSortField>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [collectionFrom, setCollectionFrom] = useState<string>('');
@@ -119,6 +120,7 @@ export default function ClientsPage() {
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
 
   const isDateRangeActive = Boolean(collectionFrom || collectionTo);
+  const isCustomSortActive = sortBy !== 'createdAt' || sortOrder !== 'desc';
   const showPeriodColumn =
     isDateRangeActive || sortBy === 'periodCollectedMinor' || sortBy === 'lastCollectedAt';
 
@@ -126,13 +128,15 @@ export default function ClientsPage() {
     let count = 0;
     if (serviceCategoryFilter !== 'ALL') count++;
     if (collectionTypeFilter !== 'ALL') count++;
+    if (accountStatusFilter !== 'ALL') count++;
     if (isDateRangeActive) count++;
     return count;
-  }, [serviceCategoryFilter, collectionTypeFilter, isDateRangeActive]);
+  }, [serviceCategoryFilter, collectionTypeFilter, accountStatusFilter, isDateRangeActive]);
 
   const handleClearFilters = () => {
     setServiceCategoryFilter('ALL');
     setCollectionTypeFilter('ALL');
+    setAccountStatusFilter('ALL');
     setCollectionFrom('');
     setCollectionTo('');
     setSortBy('createdAt');
@@ -334,6 +338,14 @@ export default function ClientsPage() {
         }
       }
 
+      // Account Status Filter
+      if (accountStatusFilter !== 'ALL') {
+        const cStatus = client.status || ClientStatus.ACTIVE;
+        if (cStatus !== accountStatusFilter) {
+          return false;
+        }
+      }
+
       return true;
     });
 
@@ -377,6 +389,7 @@ export default function ClientsPage() {
     statusFilter,
     serviceCategoryFilter,
     collectionTypeFilter,
+    accountStatusFilter,
     sortBy,
     sortOrder,
   ]);
@@ -576,25 +589,25 @@ export default function ClientsPage() {
           </div>
         </div>
 
-        {/* ─── Search, Categories & Filter Glass Bar ─── */}
-        <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel space-y-3">
-          {/* Main Controls Row: Search Input + Category Status Pills + Filter Button (at last) */}
-          <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3">
+        {/* ─── Search, Quick Status, Sort & Advanced Filters Glass Bar ─── */}
+        <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl glass-panel space-y-2.5 sm:space-y-3">
+          {/* Row 1: Search Bar + Inline Desktop Sort + Filters Toggle Button */}
+          <div className="flex items-center gap-2">
             {/* Search Input */}
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search by client name, code (CBL-...), mobile, MAC ID, address..."
-                className="w-full pl-10 sm:pl-11 pr-9 py-2 sm:py-2.5 rounded-full bg-white/80 dark:bg-slate-950/80 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm text-slate-900 dark:text-[#F8FAFC] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition"
+                placeholder="Search name, code, mobile, MAC..."
+                className="w-full pl-9 sm:pl-10 pr-8 py-2 rounded-full bg-white/80 dark:bg-slate-950/80 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm text-slate-900 dark:text-[#F8FAFC] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => handleSearchChange('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
                   title="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -602,81 +615,10 @@ export default function ClientsPage() {
               )}
             </div>
 
-            {/* Category Status Pills & Filter Button At Last */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                onClick={() => handleStatusFilterChange('ALL')}
-                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                  statusFilter === 'ALL'
-                    ? 'glass-pill-active'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
-                }`}
-              >
-                All Clients ({clients.length})
-              </button>
-              <button
-                onClick={() => handleStatusFilterChange('DUE')}
-                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                  statusFilter === 'DUE'
-                    ? 'bg-rose-500 text-white font-bold shadow-lg shadow-rose-500/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
-                }`}
-              >
-                Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
-              </button>
-              <button
-                onClick={() => handleStatusFilterChange('PAID')}
-                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                  statusFilter === 'PAID'
-                    ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
-                }`}
-              >
-                Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
-              </button>
-              <button
-                onClick={() => handleStatusFilterChange('WALLET')}
-                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                  statusFilter === 'WALLET'
-                    ? 'bg-cyan-500 text-slate-950 font-bold shadow-lg shadow-cyan-500/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
-                }`}
-              >
-                With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
-              </button>
-
-              {/* At Last: Filter Toggle Button (WITHOUT drop down icon) */}
-              <button
-                type="button"
-                onClick={() => setIsFilterPanelOpen((prev) => !prev)}
-                className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border ${
-                  isFilterPanelOpen || activeFiltersCount > 0
-                    ? 'bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border-cyan-500/50 text-cyan-500 dark:text-cyan-400 shadow-sm shadow-cyan-500/10'
-                    : 'bg-white/80 dark:bg-slate-950/80 border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-white/30'
-                }`}
-                title="Toggle filter options"
-              >
-                <Filter className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isFilterPanelOpen || activeFiltersCount > 0 ? 'text-cyan-500 dark:text-cyan-400' : 'text-slate-400'}`} />
-                <span>Filters</span>
-                {activeFiltersCount > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
-                    {activeFiltersCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Sort Order (Asc/Desc) + Collection Date Range (From - To) Row */}
-          <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            {/* Sort By + Ascending/Descending Toggle */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
-                <ArrowUpDown className="w-3 h-3 text-cyan-500" />
-                <span>Sort:</span>
-              </span>
-
-              <div className="relative min-w-[165px] flex-1 sm:flex-initial">
+            {/* Desktop Inline Sort Control (md+) */}
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
+              <div className="relative w-44">
+                <ArrowUpDown className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-cyan-500 pointer-events-none" />
                 <select
                   value={sortBy}
                   onChange={(e) => {
@@ -688,7 +630,7 @@ export default function ClientsPage() {
                     setCurrentPage(1);
                   }}
                   aria-label="Sort clients by"
-                  className="w-full px-3 py-1.5 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
+                  className="w-full pl-8 pr-7 py-2 rounded-full bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                 >
                   <option value="createdAt">Joined Date</option>
                   <option value="name">Client Name</option>
@@ -696,25 +638,25 @@ export default function ClientsPage() {
                   <option value="outstandingBalanceMinor">Pending Dues</option>
                   <option value="monthlyAmountMinor">Monthly Tariff</option>
                   <option value="walletBalanceMinor">Advance Wallet</option>
-                  <option value="periodCollectedMinor">Collection Amount</option>
-                  <option value="lastCollectedAt">Last Collection Date</option>
+                  <option value="periodCollectedMinor">Collected Amount</option>
+                  <option value="lastCollectedAt">Collection Date</option>
                 </select>
-                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               </div>
 
-              <div className="inline-flex items-center rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 p-0.5 shrink-0">
+              <div className="inline-flex items-center rounded-full bg-white/80 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 p-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setSortOrder('asc');
                     setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
                     sortOrder === 'asc'
                       ? 'bg-cyan-500 text-slate-950 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
-                  title="Ascending order (A-Z, Lowest to Highest, Oldest to Newest)"
+                  title="Ascending (A-Z, Lowest to Highest)"
                 >
                   <ArrowUpNarrowWide className="w-3.5 h-3.5" />
                   <span>Asc</span>
@@ -725,12 +667,12 @@ export default function ClientsPage() {
                     setSortOrder('desc');
                     setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
                     sortOrder === 'desc'
                       ? 'bg-cyan-500 text-slate-950 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
-                  title="Descending order (Z-A, Highest to Lowest, Newest to Oldest)"
+                  title="Descending (Z-A, Highest to Lowest)"
                 >
                   <ArrowDownWideNarrow className="w-3.5 h-3.5" />
                   <span>Desc</span>
@@ -738,113 +680,157 @@ export default function ClientsPage() {
               </div>
             </div>
 
-            {/* Collection From -> To Date Filter + Quick Presets */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
-                <Calendar className="w-3 h-3 text-emerald-500" />
-                <span>Collection Period:</span>
-              </span>
+            {/* Filters Drawer Toggle Button (Compact & Always Aligned Right) */}
+            <button
+              type="button"
+              onClick={() => setIsFilterPanelOpen((prev) => !prev)}
+              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border whitespace-nowrap ${
+                isFilterPanelOpen || activeFiltersCount > 0
+                  ? 'bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border-cyan-500/50 text-cyan-500 dark:text-cyan-400 shadow-sm shadow-cyan-500/10'
+                  : 'bg-white/80 dark:bg-slate-950/80 border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-white/30'
+              }`}
+              title="Toggle advanced filters & collection period"
+            >
+              <Filter
+                className={`w-3.5 h-3.5 ${
+                  isFilterPanelOpen || activeFiltersCount > 0 ? 'text-cyan-500 dark:text-cyan-400' : 'text-slate-400'
+                }`}
+              />
+              <span>Filters</span>
+              {activeFiltersCount > 0 && (
+                <span className="w-4 h-4 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+          </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1 shadow-xs">
-                  <span className="text-[10px] font-semibold text-slate-400">From</span>
-                  <input
-                    type="date"
-                    value={collectionFrom}
-                    max={collectionTo || undefined}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCollectionFrom(val);
-                      if (val && collectionTo && val > collectionTo) {
-                        setCollectionTo(val);
-                      }
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Collection from date"
-                    className="bg-transparent text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
-                  />
-                </div>
+          {/* Row 2: Single-Line Horizontal Swipeable Balance Status Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => handleStatusFilterChange('ALL')}
+              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'ALL'
+                  ? 'glass-pill-active'
+                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              All ({clients.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStatusFilterChange('DUE')}
+              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'DUE'
+                  ? 'bg-rose-500 text-white font-bold shadow-md shadow-rose-500/25'
+                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
+              }`}
+            >
+              Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStatusFilterChange('PAID')}
+              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'PAID'
+                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/25'
+                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
+              }`}
+            >
+              Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStatusFilterChange('WALLET')}
+              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
+                statusFilter === 'WALLET'
+                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-md shadow-cyan-500/25'
+                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
+              }`}
+            >
+              With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
+            </button>
+          </div>
 
-                <span className="text-xs text-slate-400 font-bold">→</span>
+          {/* Mobile Single-Row Sort Strip (md:hidden — keeps Sort + Asc/Desc strictly on 1 clean line!) */}
+          <div className="flex md:hidden items-center gap-2 flex-nowrap">
+            <div className="relative flex-1 min-w-0">
+              <ArrowUpDown className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-cyan-500 pointer-events-none" />
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  const nextField = e.target.value as ClientSortField;
+                  setSortBy(nextField);
+                  if (nextField === 'name' || nextField === 'clientCode') {
+                    setSortOrder('asc');
+                  }
+                  setCurrentPage(1);
+                }}
+                aria-label="Sort clients by"
+                className="w-full pl-8 pr-6 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-[11px] font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
+              >
+                <option value="createdAt">Sort: Joined Date</option>
+                <option value="name">Sort: Client Name</option>
+                <option value="clientCode">Sort: Client Code</option>
+                <option value="outstandingBalanceMinor">Sort: Pending Dues</option>
+                <option value="monthlyAmountMinor">Sort: Monthly Tariff</option>
+                <option value="walletBalanceMinor">Sort: Advance Wallet</option>
+                <option value="periodCollectedMinor">Sort: Collected Amt</option>
+                <option value="lastCollectedAt">Sort: Collection Date</option>
+              </select>
+              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            </div>
 
-                <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1 shadow-xs">
-                  <span className="text-[10px] font-semibold text-slate-400">To</span>
-                  <input
-                    type="date"
-                    value={collectionTo}
-                    min={collectionFrom || undefined}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCollectionTo(val);
-                      if (val && collectionFrom && val < collectionFrom) {
-                        setCollectionFrom(val);
-                      }
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Collection to date"
-                    className="bg-transparent text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Quick Date Range Presets */}
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => handleApplyDatePreset('today')}
-                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyDatePreset('7d')}
-                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                >
-                  7 Days
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyDatePreset('month')}
-                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                >
-                  This Month
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyDatePreset('lastMonth')}
-                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                >
-                  Last Month
-                </button>
-                {isDateRangeActive && (
-                  <button
-                    type="button"
-                    onClick={handleClearDateRange}
-                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 flex items-center gap-0.5 transition cursor-pointer"
-                    title="Clear collection dates"
-                  >
-                    <X className="w-3 h-3" />
-                    <span>Clear</span>
-                  </button>
-                )}
-              </div>
+            <div className="inline-flex items-center rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSortOrder('asc');
+                  setCurrentPage(1);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                  sortOrder === 'asc'
+                    ? 'bg-cyan-500 text-slate-950 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <ArrowUpNarrowWide className="w-3 h-3" />
+                <span>Asc</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSortOrder('desc');
+                  setCurrentPage(1);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                  sortOrder === 'desc'
+                    ? 'bg-cyan-500 text-slate-950 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <ArrowDownWideNarrow className="w-3 h-3" />
+                <span>Desc</span>
+              </button>
             </div>
           </div>
 
-          {/* Expandable Filter Section (Minimalist, without redundant titles or labels) */}
+          {/* Expandable Advanced Filters Drawer (Organized Grid: Service/Mode/Status + Collection Date Period) */}
           {isFilterPanelOpen && (
-            <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200 space-y-3">
+              {/* Group 1: Directory Filters */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {/* Service Category */}
-                <div className="relative sm:w-64 w-full">
+                <div className="relative">
                   <select
                     value={serviceCategoryFilter}
                     onChange={(e) => handleServiceCategoryFilterChange(e.target.value as 'ALL' | ServiceType)}
-                    className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-sm"
+                    aria-label="Filter by service category"
+                    className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                   >
                     <option value="ALL">All Services</option>
-                    <option value={ServiceType.CABLE_TV}>Cable TV (Asianet & MSOs)</option>
+                    <option value={ServiceType.CABLE_TV}>Cable TV (Asianet &amp; MSOs)</option>
                     <option value={ServiceType.INTERNET}>Broadband Internet</option>
                     <option value={ServiceType.BOTH_BUNDLE}>Both (Cable + Internet)</option>
                   </select>
@@ -853,86 +839,239 @@ export default function ClientsPage() {
 
                 {/* Collection Mode */}
                 {user?.role !== UserRole.COLLECTION_AGENT && (
-                  <div className="relative sm:w-64 w-full">
+                  <div className="relative">
                     <select
                       value={collectionTypeFilter}
                       onChange={(e) => {
                         setCollectionTypeFilter(e.target.value as 'ALL' | 'AGENT' | 'ONLINE');
                         setCurrentPage(1);
                       }}
-                      className="w-full px-3.5 py-2 pr-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-sm"
+                      aria-label="Filter by collection mode"
+                      className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                     >
                       <option value="ALL">All Collection Modes</option>
-                      <option value="AGENT">Agent Collection (Field Doorstep)</option>
-                      <option value="ONLINE">Online Collection (Direct Portal)</option>
+                      <option value="AGENT">Agent Collection (Doorstep)</option>
+                      <option value="ONLINE">Online Collection (Direct)</option>
                     </select>
                     <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                   </div>
                 )}
 
-                {/* Reset Filters Button */}
-                {activeFiltersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-500 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                {/* Account Status */}
+                <div className="relative">
+                  <select
+                    value={accountStatusFilter}
+                    onChange={(e) => {
+                      setAccountStatusFilter(e.target.value as 'ALL' | ClientStatus);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Filter by account status"
+                    className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Filters</span>
-                  </button>
-                )}
+                    <option value="ALL">All Account Statuses</option>
+                    <option value={ClientStatus.ACTIVE}>Active Accounts</option>
+                    <option value={ClientStatus.SUSPENDED_TEMPORARY}>Temporarily Suspended</option>
+                    <option value={ClientStatus.SUSPENDED_PERMANENT}>Barred / Permanent</option>
+                  </select>
+                  <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                </div>
               </div>
 
-              {/* Active Filter Badges */}
-              {activeFiltersCount > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mr-1">Active:</span>
-                  {serviceCategoryFilter !== 'ALL' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
-                      Service: {serviceCategoryFilter === ServiceType.CABLE_TV ? 'Cable TV' : serviceCategoryFilter === ServiceType.INTERNET ? 'Internet' : 'Bundle'}
-                      <button
-                        type="button"
-                        onClick={() => handleServiceCategoryFilterChange('ALL')}
-                        className="hover:text-rose-500 transition cursor-pointer"
-                        title="Remove service filter"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  )}
-                  {collectionTypeFilter !== 'ALL' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                      Mode: {collectionTypeFilter === 'AGENT' ? 'Agent Collection' : 'Online Direct'}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCollectionTypeFilter('ALL');
-                          setCurrentPage(1);
-                        }}
-                        className="hover:text-rose-500 transition cursor-pointer"
-                        title="Remove collection mode filter"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  )}
-                  {isDateRangeActive && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                      Collected:{' '}
-                      {collectionFrom ? formatReadableDate(collectionFrom) : 'Start'} →{' '}
-                      {collectionTo ? formatReadableDate(collectionTo) : 'Today'}
+              {/* Group 2: Collection Date Period Sub-Panel (Side-by-Side From/To + 1-Line Presets) */}
+              <div className="p-2.5 sm:p-3 rounded-2xl bg-slate-200/40 dark:bg-white/[0.03] border border-slate-300/60 dark:border-white/10 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Filter by Collection Date Range</span>
+                  </span>
+
+                  {/* 1-Line Quick Date Presets */}
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyDatePreset('today')}
+                      className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/80 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyDatePreset('7d')}
+                      className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/80 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      7 Days
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyDatePreset('month')}
+                      className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/80 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      This Month
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyDatePreset('lastMonth')}
+                      className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/80 dark:bg-white/[0.06] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      Last Month
+                    </button>
+                    {isDateRangeActive && (
                       <button
                         type="button"
                         onClick={handleClearDateRange}
-                        className="hover:text-rose-500 transition cursor-pointer"
-                        title="Remove date range filter"
+                        className="shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 flex items-center gap-0.5 transition cursor-pointer"
+                        title="Clear dates"
                       >
                         <X className="w-3 h-3" />
+                        <span>Clear</span>
                       </button>
-                    </span>
-                  )}
+                    )}
+                  </div>
                 </div>
+
+                {/* Clean 2-Column Side-by-Side From & To Date Inputs */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="min-w-0 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1.5 shadow-xs">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                      From Date
+                    </span>
+                    <input
+                      type="date"
+                      value={collectionFrom}
+                      max={collectionTo || undefined}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCollectionFrom(val);
+                        if (val && collectionTo && val > collectionTo) {
+                          setCollectionTo(val);
+                        }
+                        setCurrentPage(1);
+                      }}
+                      aria-label="Collection from date"
+                      className="w-full bg-transparent text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="min-w-0 bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 rounded-xl px-2.5 py-1.5 shadow-xs">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                      To Date
+                    </span>
+                    <input
+                      type="date"
+                      value={collectionTo}
+                      min={collectionFrom || undefined}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCollectionTo(val);
+                        if (val && collectionFrom && val < collectionFrom) {
+                          setCollectionFrom(val);
+                        }
+                        setCurrentPage(1);
+                      }}
+                      aria-label="Collection to date"
+                      className="w-full bg-transparent text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Always-Visible Active Filter & Sort Chips (when any filter or custom sort is active) */}
+          {(activeFiltersCount > 0 || isCustomSortActive) && (
+            <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mr-0.5">
+                Active:
+              </span>
+              {serviceCategoryFilter !== 'ALL' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
+                  Service:{' '}
+                  {serviceCategoryFilter === ServiceType.CABLE_TV
+                    ? 'Cable TV'
+                    : serviceCategoryFilter === ServiceType.INTERNET
+                      ? 'Internet'
+                      : 'Bundle'}
+                  <button
+                    type="button"
+                    onClick={() => handleServiceCategoryFilterChange('ALL')}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
               )}
+              {collectionTypeFilter !== 'ALL' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                  Mode: {collectionTypeFilter === 'AGENT' ? 'Agent' : 'Online'}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectionTypeFilter('ALL');
+                      setCurrentPage(1);
+                    }}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {accountStatusFilter !== 'ALL' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  Account:{' '}
+                  {accountStatusFilter === ClientStatus.ACTIVE
+                    ? 'Active'
+                    : accountStatusFilter === ClientStatus.SUSPENDED_TEMPORARY
+                      ? 'Suspended'
+                      : 'Barred'}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountStatusFilter('ALL');
+                      setCurrentPage(1);
+                    }}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {isDateRangeActive && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  Collected: {collectionFrom ? formatReadableDate(collectionFrom) : 'Start'} →{' '}
+                  {collectionTo ? formatReadableDate(collectionTo) : 'Today'}
+                  <button
+                    type="button"
+                    onClick={handleClearDateRange}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {isCustomSortActive && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                  Sort: {sortBy === 'name' ? 'Name' : sortBy === 'clientCode' ? 'Code' : sortBy === 'outstandingBalanceMinor' ? 'Dues' : sortBy === 'monthlyAmountMinor' ? 'Tariff' : sortBy === 'walletBalanceMinor' ? 'Wallet' : sortBy === 'periodCollectedMinor' ? 'Collected' : sortBy === 'lastCollectedAt' ? 'Collection Date' : 'Joined'} ({sortOrder.toUpperCase()})
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSortBy('createdAt');
+                      setSortOrder('desc');
+                      setCurrentPage(1);
+                    }}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="ml-auto px-2.5 py-0.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-500 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset All</span>
+              </button>
             </div>
           )}
 
