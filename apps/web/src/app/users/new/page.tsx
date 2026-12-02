@@ -82,6 +82,7 @@ export default function NewUserPage() {
 
       if (res.success) {
         toast.success(`Staff account for ${name} created successfully!`);
+        window.dispatchEvent(new CustomEvent('cabledesk:counts_updated'));
         router.push('/users');
       }
     } catch (err: unknown) {

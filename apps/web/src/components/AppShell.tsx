@@ -79,6 +79,16 @@ interface HeaderNotificationItem {
   };
 }
 
+let sidebarCountsCache: {
+  userId: string;
+  clients: number | null;
+  users: number | null;
+} = {
+  userId: '',
+  clients: null,
+  users: null,
+};
+
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -88,17 +98,81 @@ export function AppShell({ children }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Expandable state for items with subItems (Client Management & User Management)
-  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({
-    'Client Management': true,
-    'User Management': true,
-  });
+  // Dropdown sections start closed by default; clicking opens/closes them
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
 
   // Notification popover & real-time badge state
   const [notifOpen, setNotifOpen] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [headerNotifs, setHeaderNotifs] = useState<HeaderNotificationItem[]>([]);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  // Live sidebar directory counts (scoped by logged-in user)
+  const [clientsCount, setClientsCount] = useState<number | null>(() =>
+    user?.id && sidebarCountsCache.userId === user.id ? sidebarCountsCache.clients : null
+  );
+  const [usersCount, setUsersCount] = useState<number | null>(() =>
+    user?.id && sidebarCountsCache.userId === user.id ? sidebarCountsCache.users : null
+  );
+
+  const fetchSidebarCounts = useCallback(async () => {
+    if (!user?.id) {
+      sidebarCountsCache = { userId: '', clients: null, users: null };
+      setClientsCount(null);
+      setUsersCount(null);
+      return;
+    }
+
+    const canViewUsers = user.role === UserRole.SUPER_ADMIN;
+
+    try {
+      const [clientsRes, usersRes] = await Promise.allSettled([
+        apiClient<unknown[]>('/api/v1/clients?limit=1'),
+        canViewUsers ? apiClient<unknown[]>('/api/v1/users?limit=1') : Promise.resolve(null),
+      ]);
+
+      let nextClients =
+        sidebarCountsCache.userId === user.id ? sidebarCountsCache.clients : null;
+      if (clientsRes.status === 'fulfilled' && clientsRes.value?.success) {
+        const total = clientsRes.value.meta?.total;
+        if (typeof total === 'number') {
+          nextClients = total;
+        } else if (Array.isArray(clientsRes.value.data)) {
+          nextClients = clientsRes.value.data.length;
+        }
+      }
+
+      let nextUsers =
+        canViewUsers && sidebarCountsCache.userId === user.id
+          ? sidebarCountsCache.users
+          : null;
+      if (
+        canViewUsers &&
+        usersRes.status === 'fulfilled' &&
+        usersRes.value &&
+        usersRes.value.success
+      ) {
+        const total = usersRes.value.meta?.total;
+        if (typeof total === 'number') {
+          nextUsers = total;
+        } else if (Array.isArray(usersRes.value.data)) {
+          nextUsers = usersRes.value.data.length;
+        }
+      } else if (!canViewUsers) {
+        nextUsers = null;
+      }
+
+      sidebarCountsCache = {
+        userId: user.id,
+        clients: nextClients,
+        users: nextUsers,
+      };
+      setClientsCount(nextClients);
+      setUsersCount(nextUsers);
+    } catch {
+      // Keep existing live counts if network temporarily fails
+    }
+  }, [user?.id, user?.role]);
 
   const fetchHeaderNotifications = useCallback(async () => {
     if (!user) return;
@@ -118,11 +192,30 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     void fetchHeaderNotifications();
+    void fetchSidebarCounts();
     const interval = setInterval(() => {
       void fetchHeaderNotifications();
+      void fetchSidebarCounts();
     }, 30000);
     return () => clearInterval(interval);
-  }, [fetchHeaderNotifications]);
+  }, [fetchHeaderNotifications, fetchSidebarCounts]);
+
+  // Keep sidebar directory counts synced on route changes, tab focus, or mutations
+  useEffect(() => {
+    void fetchSidebarCounts();
+  }, [pathname, fetchSidebarCounts]);
+
+  useEffect(() => {
+    const handleCountsRefresh = () => {
+      void fetchSidebarCounts();
+    };
+    window.addEventListener('cabledesk:counts_updated', handleCountsRefresh);
+    window.addEventListener('focus', handleCountsRefresh);
+    return () => {
+      window.removeEventListener('cabledesk:counts_updated', handleCountsRefresh);
+      window.removeEventListener('focus', handleCountsRefresh);
+    };
+  }, [fetchSidebarCounts]);
 
   // Click outside listener for notification popover
   useEffect(() => {
@@ -178,19 +271,17 @@ export function AppShell({ children }: AppShellProps) {
     }));
   };
 
-  // Keep active section expanded
+  // Close all sidebar dropdown sections whenever route changes so they always default to closed
   useEffect(() => {
-    if (pathname.startsWith('/clients')) {
-      setExpandedItems((prev) => ({ ...prev, 'Client Management': true }));
-    }
-    if (pathname.startsWith('/users')) {
-      setExpandedItems((prev) => ({ ...prev, 'User Management': true }));
-    }
+    setExpandedItems({});
   }, [pathname]);
 
   // Dynamically compute role-scoped navigation groups strictly with allowed/created modules
   const navGroups: NavGroup[] = useMemo(() => {
     const role = user?.role || UserRole.SUPER_ADMIN;
+
+    const clientBadge = clientsCount !== null ? String(clientsCount) : undefined;
+    const userBadge = usersCount !== null ? String(usersCount) : undefined;
 
     if (role === UserRole.COLLECTION_AGENT) {
       return [
@@ -207,7 +298,7 @@ export function AppShell({ children }: AppShellProps) {
               label: 'Client Management',
               href: '/clients',
               icon: Users,
-              badge: '20',
+              badge: clientBadge,
               active: pathname.startsWith('/clients'),
               subItems: [
                 {
@@ -250,7 +341,7 @@ export function AppShell({ children }: AppShellProps) {
               label: 'Client Management',
               href: '/clients',
               icon: Users,
-              badge: '40',
+              badge: clientBadge,
               active: pathname.startsWith('/clients'),
               subItems: [
                 {
@@ -311,7 +402,7 @@ export function AppShell({ children }: AppShellProps) {
             label: 'Client Management',
             href: '/clients',
             icon: Users,
-            badge: '40',
+            badge: clientBadge,
             active: pathname.startsWith('/clients'),
             subItems: [
               {
@@ -332,6 +423,7 @@ export function AppShell({ children }: AppShellProps) {
             label: 'User Management',
             href: '/users',
             icon: UserCog,
+            badge: userBadge,
             active: pathname.startsWith('/users'),
             subItems: [
               {
@@ -387,7 +479,7 @@ export function AppShell({ children }: AppShellProps) {
         ],
       },
     ];
-  }, [user?.role, pathname, unreadNotifCount]);
+  }, [user?.role, pathname, unreadNotifCount, clientsCount, usersCount]);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && searchQuery.trim()) {
@@ -579,11 +671,47 @@ export function AppShell({ children }: AppShellProps) {
 
                   return (
                     <div key={item.label} className="space-y-1">
-                      {/* Main Item Row */}
-                      <div className="flex items-center gap-1">
+                      {/* Main Item Row: dropdown trigger when item has subItems, navigation link otherwise */}
+                      {hasSub ? (
+                        <button
+                          type="button"
+                          onClick={(e) => toggleExpand(item.label, e)}
+                          aria-expanded={isExpanded}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-xs font-semibold transition-all group cursor-pointer ${
+                            item.active
+                              ? 'glass-pill-active'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10'
+                          }`}
+                        >
+                          <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${item.active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                          <span className="flex-1 truncate text-left">{item.label}</span>
+                          {item.badge && (
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                item.active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-cyan-500/10 text-cyan-600 dark:bg-white/10 dark:text-cyan-300 border border-cyan-500/20 dark:border-white/10'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                              isExpanded
+                                ? item.active
+                                  ? 'rotate-180 text-white'
+                                  : 'rotate-180 text-cyan-400'
+                                : item.active
+                                ? 'text-white/80'
+                                : 'text-slate-400'
+                            }`}
+                          />
+                        </button>
+                      ) : (
                         <Link
                           href={item.href}
-                          className={`flex-1 flex items-center gap-3 px-3 py-2 rounded-2xl text-xs font-semibold transition-all group ${
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-xs font-semibold transition-all group ${
                             item.active
                               ? 'glass-pill-active'
                               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10'
@@ -603,23 +731,7 @@ export function AppShell({ children }: AppShellProps) {
                             </span>
                           )}
                         </Link>
-
-                        {/* Chevron for expandable sub-items */}
-                        {hasSub && (
-                          <button
-                            type="button"
-                            onClick={(e) => toggleExpand(item.label, e)}
-                            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
-                            title={isExpanded ? 'Collapse sub-menu' : 'Expand sub-menu'}
-                          >
-                            <ChevronDown
-                              className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                isExpanded ? 'rotate-180 text-cyan-400' : ''
-                              }`}
-                            />
-                          </button>
-                        )}
-                      </div>
+                      )}
 
                       {/* Nested Sub-items (List & Create) */}
                       {hasSub && isExpanded && (
@@ -1043,30 +1155,63 @@ export function AppShell({ children }: AppShellProps) {
                         {group.items.map((item) => {
                           const Icon = item.icon;
                           const hasSub = Boolean(item.subItems && item.subItems.length > 0);
+                          const isExpanded = expandedItems[item.label] ?? false;
 
                           return (
                             <div key={item.label} className="space-y-1">
-                              <Link
-                                href={item.href}
-                                onClick={() => setMobileMenuOpen(false)}
-                                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition ${
-                                  item.active
-                                    ? 'glass-pill-active'
-                                    : 'bg-slate-100/70 dark:bg-white/[0.04] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-200/80 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10'
-                                }`}
-                              >
-                                <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-white' : 'text-cyan-500'}`} />
-                                <span className="flex-1">{item.label}</span>
-                                {item.badge && (
-                                  <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
-                                    {item.badge}
-                                  </span>
-                                )}
-                              </Link>
+                              {hasSub ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => toggleExpand(item.label, e)}
+                                  aria-expanded={isExpanded}
+                                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition cursor-pointer ${
+                                    item.active
+                                      ? 'glass-pill-active'
+                                      : 'bg-slate-100/70 dark:bg-white/[0.04] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-200/80 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10'
+                                  }`}
+                                >
+                                  <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-white' : 'text-cyan-500'}`} />
+                                  <span className="flex-1 text-left">{item.label}</span>
+                                  {item.badge && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+                                      {item.badge}
+                                    </span>
+                                  )}
+                                  <ChevronDown
+                                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                                      isExpanded
+                                        ? item.active
+                                          ? 'rotate-180 text-white'
+                                          : 'rotate-180 text-cyan-500'
+                                        : item.active
+                                        ? 'text-white/80'
+                                        : 'text-slate-400'
+                                    }`}
+                                  />
+                                </button>
+                              ) : (
+                                <Link
+                                  href={item.href}
+                                  onClick={() => setMobileMenuOpen(false)}
+                                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition ${
+                                    item.active
+                                      ? 'glass-pill-active'
+                                      : 'bg-slate-100/70 dark:bg-white/[0.04] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-200/80 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10'
+                                  }`}
+                                >
+                                  <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-white' : 'text-cyan-500'}`} />
+                                  <span className="flex-1">{item.label}</span>
+                                  {item.badge && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+                                      {item.badge}
+                                    </span>
+                                  )}
+                                </Link>
+                              )}
 
                               {/* Sub-items (Client Directory, Add Client, Staff Directory, Add Staff Member) */}
-                              {hasSub && (
-                                <div className="grid grid-cols-2 gap-1.5 pl-3">
+                              {hasSub && isExpanded && (
+                                <div className="grid grid-cols-2 gap-1.5 pl-3 animate-in fade-in-0 duration-150">
                                   {item.subItems!.map((sub) => {
                                     const SubIcon = sub.icon;
                                     return (

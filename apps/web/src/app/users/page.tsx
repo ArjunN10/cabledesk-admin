@@ -186,6 +186,7 @@ export default function UserManagementPage() {
         toast.success(`Staff account for ${formName} created!`);
         setIsCreateOpen(false);
         resetForm();
+        window.dispatchEvent(new CustomEvent('cabledesk:counts_updated'));
         void fetchUsers();
       }
     } catch (err: unknown) {
@@ -268,6 +269,7 @@ export default function UserManagementPage() {
       const res = await apiClient(`/api/v1/users/${u._id}`, { method: 'DELETE' });
       if (res.success) {
         toast.success(`User ${u.name} deactivated`);
+        window.dispatchEvent(new CustomEvent('cabledesk:counts_updated'));
         void fetchUsers();
       }
     } catch (err: unknown) {

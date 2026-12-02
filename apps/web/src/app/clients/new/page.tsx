@@ -547,6 +547,7 @@ function ClientFormContent({ editClientId: directEditId }: NewClientPageProps) {
 
         if (res.success) {
           toast.success(`Client ${name} (${res.data?.clientCode || 'onboarded'}) created successfully!`);
+          window.dispatchEvent(new CustomEvent('cabledesk:counts_updated'));
           router.push('/clients');
         }
       }

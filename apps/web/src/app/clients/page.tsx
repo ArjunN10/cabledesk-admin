@@ -454,6 +454,7 @@ export default function ClientsPage() {
         toast.success(`Client ${deletingClient.name} archived successfully`);
         setIsDeleteModalOpen(false);
         setDeletingClient(null);
+        window.dispatchEvent(new CustomEvent('cabledesk:counts_updated'));
         void fetchClients();
       }
     } catch (err: unknown) {
