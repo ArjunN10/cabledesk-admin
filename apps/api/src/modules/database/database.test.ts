@@ -232,4 +232,35 @@ describe('Database Backup & Google Drive Sync Integration Tests', () => {
     expect((res.body as { data: { driveUploaded: boolean } }).data.driveUploaded).toBe(false);
     expect(uploadSpy).not.toHaveBeenCalled();
   });
+
+  it('returns accurate database storage quota, footprint bytes, and collections breakdown', async () => {
+    const res = await request(app)
+      .get('/api/v1/database/stats')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+
+    expect(res.status).toBe(200);
+    const stats = (
+      res.body as {
+        data: {
+          totalSizeBytes: number;
+          storageSizeBytes: number;
+          indexSizeBytes: number;
+          quotaTotalBytes: number;
+          quotaUsedBytes: number;
+          quotaUsagePercent: number;
+          latencyMs: number;
+          collectionsBreakdown: Array<{ name: string; documents: number; totalSizeBytes: number }>;
+        };
+      }
+    ).data;
+
+    expect(stats.totalSizeBytes).toBeGreaterThan(0);
+    expect(stats.quotaTotalBytes).toBeGreaterThan(0);
+    expect(stats.quotaUsedBytes).toBe(stats.totalSizeBytes);
+    expect(stats.quotaUsagePercent).toBeGreaterThanOrEqual(0);
+    expect(stats.quotaUsagePercent).toBeLessThanOrEqual(100);
+    expect(typeof stats.latencyMs).toBe('number');
+    expect(Array.isArray(stats.collectionsBreakdown)).toBe(true);
+    expect(stats.collectionsBreakdown.some((c) => c.name === 'users' && c.documents >= 1)).toBe(true);
+  });
 });

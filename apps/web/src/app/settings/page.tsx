@@ -102,10 +102,21 @@ const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   },
 ];
 
+interface CollectionStorageInfoData {
+  name: string;
+  documents: number;
+  dataSizeBytes: number;
+  storageSizeBytes: number;
+  indexSizeBytes: number;
+  totalSizeBytes: number;
+}
+
 interface DatabaseStatsData {
   database: string;
   status: string;
   replicaSet: string;
+  hostingProvider?: 'ATLAS' | 'SELF_HOSTED';
+  latencyMs?: number;
   collections: number;
   documents: number;
   indexes: number;
@@ -127,6 +138,12 @@ interface DatabaseStatsData {
   totalSizeMB: number;
   totalSizeGB: number;
 
+  quotaSource?: 'atlas_cluster_quota' | 'mongodb_server_disk';
+  quotaTotalBytes?: number;
+  quotaUsedBytes?: number;
+  quotaFreeBytes?: number;
+  quotaUsagePercent?: number;
+
   fsTotalBytes: number;
   fsTotalMB: number;
   fsTotalGB: number;
@@ -141,6 +158,36 @@ interface DatabaseStatsData {
 
   diskUsagePercent: number;
   databaseDiskPercent: number;
+
+  collectionsBreakdown?: CollectionStorageInfoData[];
+}
+
+function formatStorageBytes(
+  bytes: number | undefined | null,
+  mode: 'AUTO' | 'MB' | 'GB' = 'AUTO'
+): string {
+  if (bytes === undefined || bytes === null || Number.isNaN(bytes)) return '--';
+  const safe = Math.max(0, bytes);
+
+  if (mode === 'MB') {
+    return `${(safe / (1024 * 1024)).toLocaleString('en-IN', { maximumFractionDigits: 2 })} MB`;
+  }
+  if (mode === 'GB') {
+    const gb = safe / (1024 * 1024 * 1024);
+    return `${gb.toLocaleString('en-IN', { maximumFractionDigits: gb >= 1 ? 2 : 4 })} GB`;
+  }
+
+  // AUTO smart scaling: B -> KB -> MB -> GB (only switches to GB once >= 1 GB)
+  if (safe < 1024) {
+    return `${safe} B`;
+  }
+  if (safe < 1024 * 1024) {
+    return `${(safe / 1024).toFixed(2)} KB`;
+  }
+  if (safe < 1024 * 1024 * 1024) {
+    return `${(safe / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${(safe / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 interface BackupRecordData {
@@ -246,7 +293,7 @@ export default function SettingsPage() {
   const [backupTypeFilter, setBackupTypeFilter] = useState<'all' | 'manual' | 'auto'>('all');
   const [isLoadingDbStats, setIsLoadingDbStats] = useState(false);
   const [isTriggeringBackup, setIsTriggeringBackup] = useState(false);
-  const [storageUnitMode, setStorageUnitMode] = useState<'DUAL' | 'MB' | 'GB'>('DUAL');
+  const [storageUnitMode, setStorageUnitMode] = useState<'AUTO' | 'MB' | 'GB'>('AUTO');
 
   // Google Drive Cloud Backup Integration
   const [googleDriveEnabled, setGoogleDriveEnabled] = useState(false);
@@ -923,7 +970,7 @@ export default function SettingsPage() {
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
                   <span>Database Size</span>
                   <span className="font-mono font-bold text-slate-900 dark:text-white">
-                    {dbStats?.totalSizeMB ?? 2.63} MB
+                    {formatStorageBytes(dbStats?.totalSizeBytes, 'AUTO')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
@@ -1474,18 +1521,19 @@ export default function SettingsPage() {
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-auto">
-                {/* Unit Switcher */}
+                {/* Smart Unit Switcher */}
                 <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold">
                   <button
                     type="button"
-                    onClick={() => setStorageUnitMode('DUAL')}
+                    onClick={() => setStorageUnitMode('AUTO')}
                     className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                      storageUnitMode === 'DUAL'
+                      storageUnitMode === 'AUTO'
                         ? 'bg-cyan-500 text-white font-bold shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
+                    title="Auto-scale KB / MB / GB based on actual size"
                   >
-                    Dual (MB/GB)
+                    Auto (Smart)
                   </button>
                   <button
                     type="button"
@@ -1525,203 +1573,271 @@ export default function SettingsPage() {
 
             {/* Sub-section A: Server & Cluster Health Status */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center justify-between p-3.5 rounded-2xl glass-card">
-                <div className="flex items-center gap-3">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                  <div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-[#F8FAFC]">
-                      MongoDB Replica Set ({dbStats?.replicaSet || 'rs0 Primary Connected'})
+              <div className="flex items-center justify-between p-3.5 rounded-2xl glass-card gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-bold text-xs text-slate-900 dark:text-[#F8FAFC] block truncate">
+                      {dbStats?.replicaSet || 'MongoDB Replica Set'}
                     </span>
-                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Connected • Multi-Document ACID Transactions Active
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold truncate">
+                      {dbStats?.hostingProvider === 'ATLAS' ? 'MongoDB Atlas Cloud' : 'Self-Hosted Cluster'} •{' '}
+                      {dbStats?.latencyMs !== undefined ? `${dbStats.latencyMs} ms ping` : 'ACID Active'}
                     </p>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold shrink-0">
                   HEALTHY
                 </span>
               </div>
 
-              <div className="flex items-center justify-between p-3.5 rounded-2xl glass-card">
-                <div className="flex items-center gap-3">
-                  <Lock className="w-4 h-4 text-indigo-400" />
-                  <div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-[#F8FAFC]">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl glass-card gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Lock className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-bold text-xs text-slate-900 dark:text-[#F8FAFC] block truncate">
                       Argon2id & Field-Level Encryption
                     </span>
-                    <p className="text-[10px] text-slate-500">AES-256-GCM symmetric cipher key active</p>
+                    <p className="text-[10px] text-slate-500 truncate">AES-256-GCM symmetric cipher key active</p>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-bold">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-bold shrink-0">
                   ACTIVE
                 </span>
               </div>
             </div>
 
-            {/* Sub-section B: Accurate Real-Time Storage Space & Consumption */}
-            <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-cyan-500" />
-                  <span className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC]">
-                    Accurate Storage Space & Disk Consumption (Database: {dbStats?.database || 'cabledesk'})
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono text-cyan-700 dark:text-cyan-300 font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20">
-                  Disk Usage: {dbStats?.diskUsagePercent ?? 5.44}% Used
-                </span>
-              </div>
+            {/* Sub-section B: Accurate MongoDB Database Storage Quota & Consumption */}
+            {(() => {
+              const quotaPct = dbStats?.quotaUsagePercent ?? 0;
+              const quotaUsedBytes = dbStats?.quotaUsedBytes ?? dbStats?.totalSizeBytes;
+              const quotaTotalBytes = dbStats?.quotaTotalBytes;
+              const quotaFreeBytes = dbStats?.quotaFreeBytes;
+              const isAtlasQuota = dbStats?.quotaSource !== 'mongodb_server_disk';
 
-              {/* Consumption Progress Bar */}
-              <div className="space-y-1.5">
-                <div className="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden p-0.5 border border-slate-300/60 dark:border-white/10">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      (dbStats?.diskUsagePercent ?? 5.44) > 90
-                        ? 'bg-rose-500'
-                        : (dbStats?.diskUsagePercent ?? 5.44) > 75
-                        ? 'bg-amber-500'
-                        : 'bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(3, dbStats?.diskUsagePercent ?? 5.44))}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                  <span>0 GB</span>
-                  <span>Healthy Operating Zone (&lt; 75% Capacity)</span>
-                  <span>
-                    {storageUnitMode === 'MB'
-                      ? `${(dbStats?.fsTotalMB ?? 1031018).toLocaleString()} MB`
-                      : `${(dbStats?.fsTotalGB ?? 1006.85).toLocaleString()} GB`}
-                  </span>
-                </div>
-              </div>
+              return (
+                <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <HardDrive className="w-4 h-4 text-cyan-500 shrink-0" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        Database Storage Quota ({dbStats?.database || 'cabledesk'})
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
+                        {isAtlasQuota ? 'Atlas Cluster Quota' : 'MongoDB Server Disk'}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border self-start sm:self-auto ${
+                        quotaPct > 90
+                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25'
+                          : quotaPct > 75
+                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
+                            : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                      }`}
+                    >
+                      DB Used: {dbStats ? `${quotaPct}%` : '--'}
+                    </span>
+                  </div>
 
-              {/* 3 Pillars: Total Space, Used Space, Available Space */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* 1. Total Disk Capacity */}
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
-                    Total Volume Space
-                  </span>
-                  <div className="text-base font-black text-slate-900 dark:text-[#F8FAFC]">
-                    {storageUnitMode === 'MB' && `${(dbStats?.fsTotalMB ?? 1031018).toLocaleString()} MB`}
-                    {storageUnitMode === 'GB' && `${(dbStats?.fsTotalGB ?? 1006.85).toLocaleString()} GB`}
-                    {storageUnitMode === 'DUAL' && (
-                      <div>
-                        <span>{(dbStats?.fsTotalGB ?? 1006.85).toLocaleString()} GB</span>
-                        <span className="block text-[10px] font-normal text-slate-400 font-mono">
-                          ({(dbStats?.fsTotalMB ?? 1031018).toLocaleString()} MB)
+                  {/* Accurate Consumption Progress Bar */}
+                  <div className="space-y-1.5">
+                    <div className="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden p-0.5 border border-slate-300/60 dark:border-white/10">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          quotaPct > 90
+                            ? 'bg-rose-500'
+                            : quotaPct > 75
+                              ? 'bg-amber-500'
+                              : 'bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500'
+                        }`}
+                        style={{
+                          width: dbStats ? `${Math.min(100, Math.max(quotaPct > 0 ? 1.5 : 0, quotaPct))}%` : '0%',
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-slate-500 dark:text-slate-400">0 MB</span>
+                      <span
+                        className={`font-semibold ${
+                          quotaPct > 90
+                            ? 'text-rose-500'
+                            : quotaPct > 75
+                              ? 'text-amber-500'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {quotaPct > 90
+                          ? 'Critical Storage Alert (> 90% Capacity)'
+                          : quotaPct > 75
+                            ? 'High Utilization Warning (75%–90%)'
+                            : 'Healthy Operating Zone (< 75% Capacity)'}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {formatStorageBytes(quotaTotalBytes, storageUnitMode)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3 Pillars: Cluster Limit, DB Used, Remaining Free */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
+                        Allocated DB Limit
+                      </span>
+                      <div className="text-base font-black text-slate-900 dark:text-[#F8FAFC]">
+                        {formatStorageBytes(quotaTotalBytes, storageUnitMode)}
+                      </div>
+                      <span className="text-[10px] text-slate-400 mt-1 block">
+                        {isAtlasQuota ? 'MongoDB Atlas Plan Quota' : 'Dedicated MongoDB Partition'}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
+                        Actual DB Used
+                      </span>
+                      <div className="text-base font-black text-cyan-600 dark:text-cyan-400">
+                        {formatStorageBytes(quotaUsedBytes, storageUnitMode)}
+                      </div>
+                      <span className="text-[10px] text-cyan-600/80 dark:text-cyan-400/80 mt-1 block">
+                        {dbStats ? `${quotaPct}% of quota utilized` : 'Loading...'}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-emerald-500/30">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">
+                          Remaining DB Space
+                        </span>
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                          FREE
                         </span>
                       </div>
-                    )}
+                      <div className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                        {formatStorageBytes(quotaFreeBytes, storageUnitMode)}
+                      </div>
+                      <span className="text-[10px] text-emerald-500/80 mt-1 block">Available for subscriber growth</span>
+                    </div>
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Allocated Server Partition</span>
+
+                  {/* Database Footprint Breakdown */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-cyan-500/15 text-xs">
+                    <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
+                      <span className="text-[10px] text-slate-500 block">Total DB Footprint:</span>
+                      <span className="font-bold text-slate-900 dark:text-white font-mono">
+                        {formatStorageBytes(dbStats?.totalSizeBytes, storageUnitMode)}
+                      </span>
+                      <span className="text-[9px] text-slate-400 block">Collection blocks + indexes</span>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
+                      <span className="text-[10px] text-slate-500 block">Raw Data Payload:</span>
+                      <span className="font-bold text-cyan-600 dark:text-cyan-400 font-mono">
+                        {formatStorageBytes(dbStats?.dataSizeBytes, storageUnitMode)}
+                      </span>
+                      <span className="text-[9px] text-slate-400 block font-mono">
+                        Compressed: {formatStorageBytes(dbStats?.storageSizeBytes, storageUnitMode)}
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
+                      <span className="text-[10px] text-slate-500 block">Compound Indexes:</span>
+                      <span className="font-bold text-indigo-600 dark:text-indigo-400 font-mono">
+                        {formatStorageBytes(dbStats?.indexSizeBytes, storageUnitMode)}
+                      </span>
+                      <span className="text-[9px] text-slate-400 block font-mono">
+                        {dbStats?.indexes ?? '--'} active indexes
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
+                      <span className="text-[10px] text-slate-500 block">ACID Records / Objects:</span>
+                      <span className="font-bold text-slate-900 dark:text-white font-mono">
+                        {dbStats ? `${dbStats.documents.toLocaleString('en-IN')} docs` : '--'}
+                      </span>
+                      <span className="text-[9px] text-slate-400 block font-mono">
+                        {dbStats
+                          ? `${dbStats.collections} collections • Avg ${dbStats.avgDocumentSizeBytes} B`
+                          : '--'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Sub-section C: Per-Collection Live Storage Breakdown */}
+            {dbStats?.collectionsBreakdown && dbStats.collectionsBreakdown.length > 0 && (
+              <div className="p-4 rounded-2xl bg-slate-100/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC]">
+                      Collection-by-Collection Storage Breakdown ({dbStats.collectionsBreakdown.length} Collections)
+                    </h4>
+                    <p className="text-[10px] text-slate-500">
+                      Exact document counts, BSON data payload, and index overhead per module
+                    </p>
+                  </div>
                 </div>
 
-                {/* 2. Used Disk Space */}
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
-                    Consumed Disk Space
-                  </span>
-                  <div className="text-base font-black text-amber-600 dark:text-amber-400">
-                    {storageUnitMode === 'MB' && `${(dbStats?.fsUsedMB ?? 56134).toLocaleString()} MB`}
-                    {storageUnitMode === 'GB' && `${(dbStats?.fsUsedGB ?? 54.82).toLocaleString()} GB`}
-                    {storageUnitMode === 'DUAL' && (
-                      <div>
-                        <span>{(dbStats?.fsUsedGB ?? 54.82).toLocaleString()} GB</span>
-                        <span className="block text-[10px] font-normal text-slate-400 font-mono">
-                          ({(dbStats?.fsUsedMB ?? 56134).toLocaleString()} MB)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <span className="text-[10px] text-amber-500/80 mt-1 block">
-                    {dbStats?.diskUsagePercent ?? 5.44}% of volume utilized
-                  </span>
-                </div>
-
-                {/* 3. Available Free Space */}
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-emerald-500/30">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">
-                      Available / Free Space
-                    </span>
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      FREE
-                    </span>
-                  </div>
-                  <div className="text-base font-black text-emerald-600 dark:text-emerald-400">
-                    {storageUnitMode === 'MB' && `${(dbStats?.fsFreeMB ?? 974884).toLocaleString()} MB`}
-                    {storageUnitMode === 'GB' && `${(dbStats?.fsFreeGB ?? 952.04).toLocaleString()} GB`}
-                    {storageUnitMode === 'DUAL' && (
-                      <div>
-                        <span>{(dbStats?.fsFreeGB ?? 952.04).toLocaleString()} GB</span>
-                        <span className="block text-[10px] font-normal text-slate-400 font-mono">
-                          ({(dbStats?.fsFreeMB ?? 974884).toLocaleString()} MB)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <span className="text-[10px] text-emerald-500/80 mt-1 block">Ready for growth & archives</span>
+                <div className="overflow-x-auto custom-scrollbar">
+                  <table className="w-full text-[11px] min-w-[520px]">
+                    <thead className="border-b border-slate-200/80 dark:border-white/10 text-slate-500 uppercase text-[9px] tracking-wider">
+                      <tr>
+                        <th className="py-2 px-2 text-left font-bold">Collection</th>
+                        <th className="py-2 px-2 text-right font-bold">Documents</th>
+                        <th className="py-2 px-2 text-right font-bold">Data Size</th>
+                        <th className="py-2 px-2 text-right font-bold">Indexes</th>
+                        <th className="py-2 px-2 text-right font-bold">Total on Disk</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/50 dark:divide-white/5 font-mono">
+                      {dbStats.collectionsBreakdown.map((col) => (
+                        <tr key={col.name} className="hover:bg-slate-200/40 dark:hover:bg-white/[0.03]">
+                          <td className="py-1.5 px-2 font-bold text-slate-800 dark:text-slate-200">
+                            {col.name}
+                          </td>
+                          <td className="py-1.5 px-2 text-right text-slate-600 dark:text-slate-300">
+                            {col.documents.toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-1.5 px-2 text-right text-cyan-600 dark:text-cyan-400">
+                            {formatStorageBytes(col.dataSizeBytes, storageUnitMode)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right text-indigo-600 dark:text-indigo-400">
+                            {formatStorageBytes(col.indexSizeBytes, storageUnitMode)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-bold text-slate-900 dark:text-white">
+                            {formatStorageBytes(col.totalSizeBytes, storageUnitMode)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
+            )}
 
-              {/* Database Footprint Breakdown */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-cyan-500/15 text-xs">
-                <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
-                  <span className="text-[10px] text-slate-500 block">Total Database Size:</span>
-                  <span className="font-bold text-slate-900 dark:text-white font-mono">
-                    {storageUnitMode === 'GB'
-                      ? `${dbStats?.totalSizeGB ?? 0.0026} GB`
-                      : `${dbStats?.totalSizeMB ?? 2.63} MB`}
-                  </span>
-                  {storageUnitMode === 'DUAL' && (
-                    <span className="text-[9px] text-slate-400 block font-mono">
-                      ({dbStats?.totalSizeGB ?? 0.0026} GB)
+            {/* Sub-section D: API Host Server Disk (Separate from MongoDB Cluster Storage) */}
+            {dbStats && dbStats.fsTotalBytes > 0 && (
+              <div className="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <Server className="w-4 h-4 text-slate-500 shrink-0" />
+                  <div>
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                      API Host Server Disk (Local Backup Vault Partition)
                     </span>
-                  )}
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
-                  <span className="text-[10px] text-slate-500 block">Raw Data Payload:</span>
-                  <span className="font-bold text-cyan-600 dark:text-cyan-400 font-mono">
-                    {storageUnitMode === 'GB'
-                      ? `${dbStats?.dataSizeGB ?? 0.0001} GB`
-                      : `${dbStats?.dataSizeMB ?? 0.15} MB`}
-                  </span>
-                  {storageUnitMode === 'DUAL' && (
-                    <span className="text-[9px] text-slate-400 block font-mono">
-                      ({dbStats?.dataSizeGB ?? 0.0001} GB)
+                    <span className="text-[10px] text-slate-500">
+                      Host machine partition where local <code>./backups</code> files reside (separate from MongoDB Atlas storage).
                     </span>
-                  )}
+                  </div>
                 </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
-                  <span className="text-[10px] text-slate-500 block">Compound Indexes:</span>
-                  <span className="font-bold text-indigo-600 dark:text-indigo-400 font-mono">
-                    {storageUnitMode === 'GB'
-                      ? `${dbStats?.indexSizeGB ?? 0.0021} GB`
-                      : `${dbStats?.indexSizeMB ?? 2.13} MB`}
-                  </span>
-                  {storageUnitMode === 'DUAL' && (
-                    <span className="text-[9px] text-slate-400 block font-mono">
-                      ({dbStats?.indexSizeGB ?? 0.0021} GB)
-                    </span>
-                  )}
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.02]">
-                  <span className="text-[10px] text-slate-500 block">ACID Records / Objects:</span>
-                  <span className="font-bold text-slate-900 dark:text-white font-mono">
-                    {dbStats?.documents ?? 410} docs
-                  </span>
-                  <span className="text-[9px] text-slate-400 block font-mono">
-                    {dbStats?.collections ?? 16} collections • {dbStats?.indexes ?? 77} idx
-                  </span>
+                <div className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                  {formatStorageBytes(dbStats.fsUsedBytes, storageUnitMode)} /{' '}
+                  {formatStorageBytes(dbStats.fsTotalBytes, storageUnitMode)} ({dbStats.diskUsagePercent}%)
                 </div>
               </div>
-            </div>
+            )}
           </div>
             )}
 
@@ -2251,9 +2367,7 @@ export default function SettingsPage() {
 
                             <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
                               <span className="text-xs font-mono text-slate-600 dark:text-slate-300 font-bold">
-                                {storageUnitMode === 'GB'
-                                  ? `${(b.sizeBytes / (1024 * 1024 * 1024)).toFixed(4)} GB`
-                                  : `${b.sizeMB} MB`}
+                                {formatStorageBytes(b.sizeBytes, storageUnitMode)}
                               </span>
 
                               {b.driveWebViewLink ? (

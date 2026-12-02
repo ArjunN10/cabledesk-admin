@@ -86,12 +86,25 @@ export class DatabaseService {
   }
 
   async getDatabaseStats(): Promise<DatabaseStats> {
-    const raw = await this.repo.getDbStats();
+    const [raw, collectionsBreakdown] = await Promise.all([
+      this.repo.getDbStats(),
+      this.repo.getCollectionsBreakdown(),
+    ]);
 
     const toMB = (bytes: number) => Number((bytes / (1024 * 1024)).toFixed(2));
     const toGB = (bytes: number) => Number((bytes / (1024 * 1024 * 1024)).toFixed(4));
 
-    // File system / disk info
+    const dataSizeBytes = raw.dataSize || 0;
+    const storageSizeBytes = raw.storageSize || 0;
+    const indexSizeBytes = raw.indexSize || 0;
+    // MongoDB Atlas db.stats() omits totalSize; accurate on-disk footprint is storageSize + indexSize
+    const totalSizeBytes =
+      raw.totalSize && raw.totalSize > 0 ? raw.totalSize : storageSizeBytes + indexSizeBytes;
+
+    const isAtlas = env.MONGODB_URI.includes('mongodb.net');
+    const hostingProvider: 'ATLAS' | 'SELF_HOSTED' = isAtlas ? 'ATLAS' : 'SELF_HOSTED';
+
+    // Host server filesystem metrics (for local ./backups vault disk awareness)
     let fsTotalBytes = raw.fsTotalSize || 0;
     let fsUsedBytes = raw.fsUsedSize || 0;
 
@@ -101,41 +114,64 @@ export class DatabaseService {
         fsTotalBytes = stat.blocks * stat.bsize;
         fsUsedBytes = (stat.blocks - stat.bfree) * stat.bsize;
       } catch {
-        fsTotalBytes = 100 * 1024 * 1024 * 1024; // 100 GB default fallback
-        fsUsedBytes = 20 * 1024 * 1024 * 1024;
+        fsTotalBytes = 0;
+        fsUsedBytes = 0;
       }
     }
 
     const fsFreeBytes = Math.max(0, fsTotalBytes - fsUsedBytes);
     const diskUsagePercent =
       fsTotalBytes > 0 ? Number(((fsUsedBytes / fsTotalBytes) * 100).toFixed(2)) : 0;
-    const databaseDiskPercent =
-      fsTotalBytes > 0 ? Number(((raw.totalSize / fsTotalBytes) * 100).toFixed(4)) : 0;
+
+    // Accurate Database Storage Quota (MongoDB Atlas quota vs real MongoDB server disk)
+    const hasMongoServerDisk = Boolean(raw.fsTotalSize && raw.fsTotalSize > 0);
+    const quotaSource: 'atlas_cluster_quota' | 'mongodb_server_disk' = hasMongoServerDisk
+      ? 'mongodb_server_disk'
+      : 'atlas_cluster_quota';
+
+    const quotaTotalBytes = hasMongoServerDisk
+      ? raw.fsTotalSize!
+      : (env.MONGODB_STORAGE_LIMIT_MB || 512) * 1024 * 1024;
+    const quotaUsedBytes = totalSizeBytes;
+    const quotaFreeBytes = Math.max(0, quotaTotalBytes - quotaUsedBytes);
+    const quotaUsagePercent =
+      quotaTotalBytes > 0
+        ? Number(((quotaUsedBytes / quotaTotalBytes) * 100).toFixed(2))
+        : 0;
+    const databaseDiskPercent = quotaUsagePercent;
 
     return {
       database: raw.db || 'cabledesk',
       status: 'HEALTHY',
-      replicaSet: 'rs0 (Primary Connected)',
+      replicaSet: isAtlas ? 'Atlas Replica Set (Primary Connected)' : 'rs0 (Primary Connected)',
+      hostingProvider,
+      latencyMs: raw.latencyMs,
       collections: raw.collections || 0,
       documents: raw.objects || 0,
       indexes: raw.indexes || 0,
       avgDocumentSizeBytes: Math.round(raw.avgObjSize || 0),
 
-      dataSizeBytes: raw.dataSize,
-      dataSizeMB: toMB(raw.dataSize),
-      dataSizeGB: toGB(raw.dataSize),
+      dataSizeBytes,
+      dataSizeMB: toMB(dataSizeBytes),
+      dataSizeGB: toGB(dataSizeBytes),
 
-      storageSizeBytes: raw.storageSize,
-      storageSizeMB: toMB(raw.storageSize),
-      storageSizeGB: toGB(raw.storageSize),
+      storageSizeBytes,
+      storageSizeMB: toMB(storageSizeBytes),
+      storageSizeGB: toGB(storageSizeBytes),
 
-      indexSizeBytes: raw.indexSize,
-      indexSizeMB: toMB(raw.indexSize),
-      indexSizeGB: toGB(raw.indexSize),
+      indexSizeBytes,
+      indexSizeMB: toMB(indexSizeBytes),
+      indexSizeGB: toGB(indexSizeBytes),
 
-      totalSizeBytes: raw.totalSize,
-      totalSizeMB: toMB(raw.totalSize),
-      totalSizeGB: toGB(raw.totalSize),
+      totalSizeBytes,
+      totalSizeMB: toMB(totalSizeBytes),
+      totalSizeGB: toGB(totalSizeBytes),
+
+      quotaSource,
+      quotaTotalBytes,
+      quotaUsedBytes,
+      quotaFreeBytes,
+      quotaUsagePercent,
 
       fsTotalBytes,
       fsTotalMB: toMB(fsTotalBytes),
@@ -151,6 +187,8 @@ export class DatabaseService {
 
       diskUsagePercent,
       databaseDiskPercent,
+
+      collectionsBreakdown,
     };
   }
 

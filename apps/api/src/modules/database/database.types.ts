@@ -1,7 +1,18 @@
+export interface CollectionStorageInfo {
+  name: string;
+  documents: number;
+  dataSizeBytes: number;
+  storageSizeBytes: number;
+  indexSizeBytes: number;
+  totalSizeBytes: number;
+}
+
 export interface DatabaseStats {
   database: string;
   status: string;
   replicaSet: string;
+  hostingProvider: 'ATLAS' | 'SELF_HOSTED';
+  latencyMs: number;
   collections: number;
   documents: number;
   indexes: number;
@@ -24,7 +35,14 @@ export interface DatabaseStats {
   totalSizeMB: number;
   totalSizeGB: number;
 
-  // File system / disk metrics
+  // Accurate MongoDB Cluster Quota metrics (e.g., Atlas 512 MB or real server disk)
+  quotaSource: 'atlas_cluster_quota' | 'mongodb_server_disk';
+  quotaTotalBytes: number;
+  quotaUsedBytes: number;
+  quotaFreeBytes: number;
+  quotaUsagePercent: number;
+
+  // API Server / Host File System metrics (where local ./backups live)
   fsTotalBytes: number;
   fsTotalMB: number;
   fsTotalGB: number;
@@ -39,6 +57,8 @@ export interface DatabaseStats {
 
   diskUsagePercent: number;
   databaseDiskPercent: number;
+
+  collectionsBreakdown: CollectionStorageInfo[];
 }
 
 export type BackupTriggerType = 'auto' | 'manual' | 'legacy';
