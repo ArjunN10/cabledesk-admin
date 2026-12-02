@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { authService, type AuthService } from './auth.service.js';
-import { LoginSchema, ChangePasswordSchema, Verify2FASchema } from './auth.schema.js';
+import { LoginSchema, ChangePasswordSchema, Verify2FASchema, UpdateProfileSchema } from './auth.schema.js';
 import { env } from '../../config/env.js';
 import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS } from '../../core/security/jwt.js';
 
@@ -124,11 +124,59 @@ export class AuthController {
     });
   };
 
-  getMe = (req: Request, res: Response): void => {
-    res.status(200).json({
-      success: true,
-      data: { user: req.user },
-    });
+  getMe = async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+        return;
+      }
+      const user = await this.service.getProfile(req.user.id);
+      res.status(200).json({
+        success: true,
+        data: { user },
+      });
+    } catch (err: unknown) {
+      const error = err as { status?: number; code?: string; message?: string };
+      res.status(error.status || 500).json({
+        success: false,
+        error: { code: error.code || 'INTERNAL_ERROR', message: error.message || 'Failed to load profile' },
+      });
+    }
+  };
+
+  updateProfile = async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+        return;
+      }
+
+      const parsed = UpdateProfileSchema.safeParse(req.body);
+      if (!parsed.success) {
+        const firstIssue = parsed.error.issues[0]?.message || 'Invalid profile input';
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: firstIssue, details: parsed.error.format() },
+        });
+        return;
+      }
+
+      const user = await this.service.updateSuperAdminProfile(req.user.id, parsed.data, {
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(200).json({
+        success: true,
+        data: { user, message: 'Profile and login credentials updated successfully' },
+      });
+    } catch (err: unknown) {
+      const error = err as { status?: number; code?: string; message?: string };
+      res.status(error.status || 500).json({
+        success: false,
+        error: { code: error.code || 'INTERNAL_ERROR', message: error.message || 'Failed to update profile' },
+      });
+    }
   };
 
   changePassword = async (req: Request, res: Response): Promise<void> => {
@@ -140,9 +188,10 @@ export class AuthController {
 
       const parsed = ChangePasswordSchema.safeParse(req.body);
       if (!parsed.success) {
+        const firstIssue = parsed.error.issues[0]?.message || 'Invalid input';
         res.status(400).json({
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid input', details: parsed.error.format() },
+          error: { code: 'VALIDATION_ERROR', message: firstIssue, details: parsed.error.format() },
         });
         return;
       }

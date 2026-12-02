@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { authController } from './auth.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireRole } from '../../middleware/rbac.middleware.js';
+import { UserRole } from '@cabledesk/shared';
 import { env } from '../../config/env.js';
 
 const router: Router = Router();
@@ -25,7 +27,20 @@ router.post('/logout', authController.logout);
 
 // Protected routes
 router.get('/me', requireAuth, authController.getMe);
-router.post('/change-password', requireAuth, authBruteForceLimiter, authController.changePassword);
+router.patch(
+  '/profile',
+  requireAuth,
+  requireRole(UserRole.SUPER_ADMIN),
+  authBruteForceLimiter,
+  authController.updateProfile
+);
+router.post(
+  '/change-password',
+  requireAuth,
+  requireRole(UserRole.SUPER_ADMIN),
+  authBruteForceLimiter,
+  authController.changePassword
+);
 router.post('/2fa/setup', requireAuth, authController.setup2FA);
 router.post('/2fa/confirm', requireAuth, authBruteForceLimiter, authController.confirm2FA);
 router.post('/2fa/disable', requireAuth, authController.disable2FA);

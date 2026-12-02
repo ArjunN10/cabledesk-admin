@@ -14,8 +14,8 @@ import {
 } from '../../core/security/totp.js';
 import { createAuditLog } from '../audit/audit.service.js';
 import { AppError } from '../../core/errors/app-error.js';
-import { UserStatus, type UserRole } from '@cabledesk/shared';
-import type { LoginInput, ChangePasswordInput } from './auth.schema.js';
+import { UserRole, UserStatus } from '@cabledesk/shared';
+import type { LoginInput, ChangePasswordInput, UpdateProfileInput } from './auth.schema.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
@@ -36,6 +36,23 @@ export interface AuthSuccessResult {
 export interface AuthRequires2FAResult {
   requires2FA: true;
   tempToken: string;
+}
+
+export interface AuthProfileResult {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  status: UserStatus;
+  permissionOverrides: {
+    grant: string[];
+    revoke: string[];
+  };
+  twoFactorEnabled: boolean;
+  lastLoginAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export class AuthService {
@@ -329,15 +346,138 @@ export class AuthService {
     }
   }
 
+  async getProfile(userId: string): Promise<AuthProfileResult> {
+    const user = await this.userRepo.findById(userId);
+    if (!user || user.deletedAt) {
+      throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    return {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      permissionOverrides: {
+        grant: user.permissionOverrides?.grant || [],
+        revoke: user.permissionOverrides?.revoke || [],
+      },
+      twoFactorEnabled: user.twoFactor?.enabled ?? false,
+      lastLoginAt: user.lastLoginAt,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
+
+  async updateSuperAdminProfile(
+    userId: string,
+    input: UpdateProfileInput,
+    meta?: { ip?: string; userAgent?: string }
+  ): Promise<AuthProfileResult> {
+    const user = await this.userRepo.findById(userId);
+    if (!user || user.deletedAt) {
+      throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    if (user.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError(403, 'FORBIDDEN', 'Only Super Admin can edit login credentials');
+    }
+
+    const before = {
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+    };
+
+    let changed = false;
+
+    if (input.email && input.email !== user.email) {
+      if (!input.currentPassword) {
+        throw new AppError(
+          400,
+          'CURRENT_PASSWORD_REQUIRED',
+          'Current password is required to change your login email address'
+        );
+      }
+
+      const isValid = await verifyPassword(user.passwordHash, input.currentPassword);
+      if (!isValid) {
+        throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
+      }
+
+      const existing = await this.userRepo.findByEmail(input.email);
+      if (existing && existing._id.toString() !== user._id.toString()) {
+        throw new AppError(409, 'EMAIL_EXISTS', 'Another account already uses this email address');
+      }
+
+      user.email = input.email;
+      changed = true;
+    }
+
+    if (input.name && input.name !== user.name) {
+      user.name = input.name;
+      changed = true;
+    }
+
+    if (input.phone && input.phone !== user.phone) {
+      user.phone = input.phone;
+      changed = true;
+    }
+
+    if (changed) {
+      await user.save();
+      await createAuditLog({
+        actorId: user._id,
+        action: 'auth:update_profile',
+        entity: 'User',
+        entityId: user._id.toString(),
+        before,
+        after: {
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+        },
+        ip: meta?.ip,
+        userAgent: meta?.userAgent,
+      });
+    }
+
+    return {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      permissionOverrides: {
+        grant: user.permissionOverrides?.grant || [],
+        revoke: user.permissionOverrides?.revoke || [],
+      },
+      twoFactorEnabled: user.twoFactor?.enabled ?? false,
+      lastLoginAt: user.lastLoginAt,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
+
   async changePassword(userId: string, input: ChangePasswordInput): Promise<void> {
     const user = await this.userRepo.findById(userId);
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new AppError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    if (user.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError(403, 'FORBIDDEN', 'Only Super Admin can change login password here');
     }
 
     const isValid = await verifyPassword(user.passwordHash, input.currentPassword);
     if (!isValid) {
       throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
+    }
+
+    if (input.newPassword === input.currentPassword) {
+      throw new AppError(400, 'SAME_PASSWORD', 'New password must be different from your current password');
     }
 
     const strength = validatePasswordStrength(input.newPassword);

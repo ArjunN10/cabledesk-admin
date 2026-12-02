@@ -13,6 +13,19 @@ export const ChangePasswordSchema = z.object({
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 
+export const UpdateProfileSchema = z
+  .object({
+    name: z.string().min(2, 'Name must be at least 2 characters').trim().optional(),
+    email: z.string().email('Invalid email address').trim().toLowerCase().optional(),
+    phone: z.string().min(10, 'Phone must be at least 10 digits').trim().optional(),
+    currentPassword: z.string().min(1, 'Current password is required').optional(),
+  })
+  .refine(
+    (data) => data.name !== undefined || data.email !== undefined || data.phone !== undefined,
+    { message: 'At least one profile field (name, email, or phone) must be provided' }
+  );
+export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>;
+
 export const Setup2FASchema = z.object({
   code: z.string().length(6, 'TOTP code must be 6 digits'),
 });

@@ -13,6 +13,10 @@ export interface AuthUser {
   phone?: string;
   status: string;
   permissions?: string[];
+  twoFactorEnabled?: boolean;
+  lastLoginAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface AuthContextType {

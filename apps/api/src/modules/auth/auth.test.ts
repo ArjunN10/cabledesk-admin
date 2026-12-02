@@ -236,4 +236,114 @@ describe('Auth & RBAC Integration Tests', () => {
       delete process.env.TEST_GRACE_PERIOD_SECONDS;
     }
   });
+
+  it('should allow SUPER_ADMIN to edit login credentials and change password while blocking non-superadmin roles', async () => {
+    const superHash = await hashPassword('SuperAdminPass123!');
+    const operatorHash = await hashPassword('OperatorPass123!');
+
+    await UserModel.create([
+      {
+        name: 'Original Super Admin',
+        email: 'superprofile@cabledesk.com',
+        phone: '+919876500001',
+        passwordHash: superHash,
+        role: UserRole.SUPER_ADMIN,
+        status: UserStatus.ACTIVE,
+        tokenVersion: 0,
+      },
+      {
+        name: 'Regular Operator',
+        email: 'operatorprofile@cabledesk.com',
+        phone: '+919876500002',
+        passwordHash: operatorHash,
+        role: UserRole.ADMIN,
+        status: UserStatus.ACTIVE,
+        tokenVersion: 0,
+      },
+    ]);
+
+    const operatorLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'operatorprofile@cabledesk.com', password: 'OperatorPass123!' });
+    const operatorToken = (operatorLogin.body as { data: { accessToken: string } }).data.accessToken;
+
+    // Operator cannot update profile credentials or self-change password
+    const opProfileRes = await request(app)
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${operatorToken}`)
+      .send({ name: 'Hacked Operator' });
+    expect(opProfileRes.status).toBe(403);
+
+    const opPassRes = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${operatorToken}`)
+      .send({ currentPassword: 'OperatorPass123!', newPassword: 'NewOperatorPass123!' });
+    expect(opPassRes.status).toBe(403);
+
+    // Super Admin logs in and fetches profile
+    const superLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'superprofile@cabledesk.com', password: 'SuperAdminPass123!' });
+    const superToken = (superLogin.body as { data: { accessToken: string } }).data.accessToken;
+
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(meRes.status).toBe(200);
+    const meBody = meRes.body as { data: { user: { phone: string; twoFactorEnabled: boolean } } };
+    expect(meBody.data.user.phone).toBe('+919876500001');
+    expect(meBody.data.user.twoFactorEnabled).toBe(false);
+
+    // Changing email without currentPassword fails
+    const noPassEmailRes = await request(app)
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ email: 'newsuper@cabledesk.com' });
+    expect(noPassEmailRes.status).toBe(400);
+
+    // Updating name, phone, and login email with currentPassword succeeds
+    const updateRes = await request(app)
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        name: 'Updated Super Admin',
+        phone: '+919876599999',
+        email: 'newsuper@cabledesk.com',
+        currentPassword: 'SuperAdminPass123!',
+      });
+    expect(updateRes.status).toBe(200);
+    const updateBody = updateRes.body as {
+      data: { user: { name: string; email: string; phone: string } };
+    };
+    expect(updateBody.data.user.name).toBe('Updated Super Admin');
+    expect(updateBody.data.user.email).toBe('newsuper@cabledesk.com');
+    expect(updateBody.data.user.phone).toBe('+919876599999');
+
+    // Change Super Admin password
+    const changePassRes = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        currentPassword: 'SuperAdminPass123!',
+        newPassword: 'BrandNewSuperPass#99',
+      });
+    expect(changePassRes.status).toBe(200);
+
+    // Old token is revoked immediately
+    const revokedRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(revokedRes.status).toBe(401);
+
+    // Old password fails, new email + new password succeeds
+    const oldLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'newsuper@cabledesk.com', password: 'SuperAdminPass123!' });
+    expect(oldLoginRes.status).toBe(401);
+
+    const newLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'newsuper@cabledesk.com', password: 'BrandNewSuperPass#99' });
+    expect(newLoginRes.status).toBe(200);
+  });
 });

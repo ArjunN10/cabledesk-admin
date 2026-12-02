@@ -31,6 +31,7 @@ import {
   ExternalLink,
   ListFilter,
   UserPlus,
+  UserCheck,
   ShieldCheck,
   CheckCheck,
 } from 'lucide-react';
@@ -377,6 +378,12 @@ export function AppShell({ children }: AppShellProps) {
             icon: Settings,
             active: pathname.startsWith('/settings'),
           },
+          {
+            label: 'My Profile',
+            href: '/profile',
+            icon: UserCheck,
+            active: pathname.startsWith('/profile'),
+          },
         ],
       },
     ];
@@ -650,28 +657,63 @@ export function AppShell({ children }: AppShellProps) {
                 collapsed ? 'justify-center' : ''
               }`}
             >
-              <div className="relative">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-md">
-                  {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
-                </div>
-                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950" />
-              </div>
-              {!collapsed && (
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    {user?.name || 'Super Admin'}
+              {user?.role === UserRole.SUPER_ADMIN ? (
+                <Tooltip
+                  side={collapsed ? 'right' : 'top'}
+                  content="Open Super Admin Profile & Credentials"
+                >
+                  <Link
+                    href="/profile"
+                    className={`flex items-center gap-2.5 min-w-0 group rounded-xl transition ${
+                      collapsed ? 'justify-center' : 'flex-1 hover:bg-slate-200/50 dark:hover:bg-white/5 p-0.5 -m-0.5'
+                    }`}
+                  >
+                    <div className="relative shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                        {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
+                      </div>
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950" />
+                    </div>
+                    {!collapsed && (
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition">
+                          {user?.name || 'Super Admin'}
+                        </div>
+                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate flex items-center gap-1">
+                          <span>{user.role}</span>
+                          <span className="text-slate-400">·</span>
+                          <span className="underline decoration-dotted">Edit Profile</span>
+                        </div>
+                      </div>
+                    )}
+                  </Link>
+                </Tooltip>
+              ) : (
+                <>
+                  <div className="relative shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-md">
+                      {user?.name?.slice(0, 2).toUpperCase() || 'OP'}
+                    </div>
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950" />
                   </div>
-                  <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate flex items-center gap-1">
-                    <span>{user?.role || 'SUPER_ADMIN'}</span>
-                  </div>
-                </div>
+                  {!collapsed && (
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        {user?.name || 'Operator'}
+                      </div>
+                      <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate flex items-center gap-1">
+                        <span>{user?.role || 'ADMIN'}</span>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
               {!collapsed && (
                 <Tooltip content="Sign out of operator session">
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    className="p-1.5 text-slate-400 hover:text-rose-500 transition cursor-pointer rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/5"
+                    className="p-1.5 text-slate-400 hover:text-rose-500 transition cursor-pointer rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/5 shrink-0"
                   >
                     <LogOut className="w-4 h-4" />
                   </button>
@@ -1069,20 +1111,40 @@ export function AppShell({ children }: AppShellProps) {
                 </div>
 
                 {/* User & Logout Bar */}
-                <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center">
-                      {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {user?.name || 'Super Admin'}
+                <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+                  {user?.role === UserRole.SUPER_ADMIN ? (
+                    <Link
+                      href="/profile"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 p-1.5 -m-1.5 rounded-2xl hover:bg-slate-200/60 dark:hover:bg-white/5 transition"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
+                        {user?.name?.slice(0, 2).toUpperCase() || 'SA'}
                       </div>
-                      <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate">
-                        {user?.role || 'SUPER_ADMIN'}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {user?.name || 'Super Admin'}
+                        </div>
+                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate">
+                          {user.role} · Tap to edit profile &amp; password
+                        </div>
+                      </div>
+                    </Link>
+                  ) : (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
+                        {user?.name?.slice(0, 2).toUpperCase() || 'OP'}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {user?.name || 'Operator'}
+                        </div>
+                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold truncate">
+                          {user?.role || 'ADMIN'}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   <button
                     type="button"
@@ -1090,7 +1152,7 @@ export function AppShell({ children }: AppShellProps) {
                       setMobileMenuOpen(false);
                       void logout();
                     }}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer"
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Sign Out</span>
@@ -1214,7 +1276,7 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                   className={`flex flex-col items-center gap-1 text-[10px] font-semibold transition cursor-pointer px-2 py-1 rounded-xl ${
-                    mobileMenuOpen || pathname.startsWith('/users') || pathname.startsWith('/settings')
+                    mobileMenuOpen || pathname.startsWith('/users') || pathname.startsWith('/settings') || pathname.startsWith('/profile')
                       ? 'text-indigo-500 dark:text-indigo-300 font-bold bg-indigo-500/20 ring-1 ring-indigo-500/40'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
