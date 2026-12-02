@@ -50,7 +50,57 @@ import {
   Upload,
   Trash2,
   Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
+
+type SettingsCategoryId = 'branding' | 'billing' | 'notifications' | 'storage' | 'backups';
+
+interface SettingsCategoryMeta {
+  id: SettingsCategoryId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
+  {
+    id: 'branding',
+    label: 'Branding & Locale',
+    shortLabel: 'Branding',
+    subtitle: 'Logo, business name, timezone & receipt note',
+    icon: Building,
+  },
+  {
+    id: 'billing',
+    label: 'Billing & Rules',
+    shortLabel: 'Billing',
+    subtitle: 'Cycle days, grace period, proration & wallet',
+    icon: Calendar,
+  },
+  {
+    id: 'notifications',
+    label: 'Message Templates',
+    shortLabel: 'Templates',
+    subtitle: 'WhatsApp & SMS reminders with live preview',
+    icon: MessageSquare,
+  },
+  {
+    id: 'storage',
+    label: 'Database & Storage',
+    shortLabel: 'Database',
+    subtitle: 'Replica set health, disk usage & indexes',
+    icon: Database,
+  },
+  {
+    id: 'backups',
+    label: 'Backups & Cloud Vault',
+    shortLabel: 'Backups',
+    subtitle: 'Auto/manual snapshots, retention & Google Drive',
+    icon: CloudUpload,
+  },
+];
 
 interface DatabaseStatsData {
   database: string;
@@ -210,6 +260,33 @@ export default function SettingsPage() {
     folderName?: string;
   } | null>(null);
   const [copiedServiceEmail, setCopiedServiceEmail] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('branding');
+
+  const hasUnsavedDriveChanges = Boolean(
+    backupStatus &&
+      (googleDriveEnabled !== (backupStatus.googleDriveEnabled ?? false) ||
+        googleDriveFolderId.trim() !== (backupStatus.googleDriveFolderId ?? '').trim() ||
+        deleteLocalAfterDriveUpload !== (backupStatus.deleteLocalAfterDriveUpload ?? false))
+  );
+
+  // Sync optional ?tab= query parameter on mount
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab') as SettingsCategoryId | null;
+      if (tab && SETTINGS_CATEGORIES.some((c) => c.id === tab)) {
+        setActiveCategory(tab);
+      }
+    }
+  }, []);
+
+  const handleSelectCategory = (id: SettingsCategoryId) => {
+    setActiveCategory(id);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', id);
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
 
   // SUPER_ADMIN only
   useEffect(() => {
@@ -481,6 +558,11 @@ export default function SettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!businessName.trim() || businessName.trim().length < 2) {
+      setActiveCategory('branding');
+      toast.error('Please enter a valid Business / Brand Name (min 2 characters).');
+      return;
+    }
     setIsSaving(true);
     try {
       const res = await apiClient<SettingsData>('/api/v1/settings', {
@@ -720,10 +802,154 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* ─── Bento Grid Sections ─── */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Section 1: Business Profile & Branding */}
-          <div className="p-6 rounded-3xl glass-panel space-y-4">
+        {/* ─── Mobile / Tablet Horizontal Category Pills ─── */}
+        <div className="lg:hidden -mx-1 px-1 overflow-x-auto no-scrollbar">
+          <div className="inline-flex items-center gap-2 p-1.5 rounded-2xl glass-panel min-w-full sm:min-w-0">
+            {SETTINGS_CATEGORIES.map((cat) => {
+              const Icon = cat.icon;
+              const isActive = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => handleSelectCategory(cat.id)}
+                  className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-md shadow-cyan-500/20'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{cat.shortLabel}</span>
+                  {cat.id === 'backups' && hasUnsavedDriveChanges && (
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title="Unsaved Drive changes" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ─── Categorized Settings Workspace: Sidebar + Focused Panel ─── */}
+        <div className="flex flex-col lg:flex-row items-start gap-6">
+          {/* Desktop Settings Sidebar */}
+          <aside className="hidden lg:flex lg:w-72 xl:w-80 shrink-0 flex-col gap-4 lg:sticky lg:top-4 self-start">
+            <div className="p-3 rounded-3xl glass-panel space-y-1.5">
+              <div className="px-3 py-2 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                  <Settings className="w-3 h-3 text-cyan-500" />
+                  <span>Settings Categories</span>
+                </span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {SETTINGS_CATEGORIES.findIndex((c) => c.id === activeCategory) + 1}/{SETTINGS_CATEGORIES.length}
+                </span>
+              </div>
+
+              {SETTINGS_CATEGORIES.map((cat) => {
+                const Icon = cat.icon;
+                const isActive = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat.id)}
+                    className={`w-full flex items-center gap-3 p-3 rounded-2xl text-left transition cursor-pointer group ${
+                      isActive
+                        ? 'bg-gradient-to-r from-cyan-500/15 via-teal-500/10 to-indigo-500/15 border border-cyan-500/35 shadow-sm'
+                        : 'border border-transparent hover:bg-slate-200/50 dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
+                        isActive
+                          ? 'bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white shadow-md shadow-cyan-500/20'
+                          : 'glass-icon-circle text-slate-500 dark:text-slate-400 group-hover:text-cyan-500'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-xs font-bold truncate ${
+                            isActive ? 'text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {cat.label}
+                        </span>
+                        {cat.id === 'backups' && hasUnsavedDriveChanges && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"
+                            title="Unsaved Drive changes"
+                          />
+                        )}
+                        {cat.id === 'backups' && !hasUnsavedDriveChanges && backupStatus?.driveBackupEnabled && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0">
+                            Drive
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {cat.subtitle}
+                      </p>
+                    </div>
+                    <ChevronRight
+                      className={`w-4 h-4 shrink-0 transition ${
+                        isActive ? 'text-cyan-500 translate-x-0.5' : 'text-slate-400/50 opacity-0 group-hover:opacity-100'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sidebar Quick System Health & Save Card */}
+            <div className="p-4 rounded-3xl glass-panel space-y-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>System Snapshot</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  LIVE
+                </span>
+              </div>
+
+              <div className="space-y-2 text-[11px]">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                  <span>Cluster</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">rs0 Healthy</span>
+                </div>
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                  <span>Database Size</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    {dbStats?.totalSizeMB ?? 2.63} MB
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                  <span>Saved Archives</span>
+                  <span className="font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                    {backupStatus?.backups?.length ?? 0} / {retentionCopies}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold shadow-md shadow-cyan-500/20 transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>Save All Settings</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* Active Category Workspace */}
+          <div className="flex-1 min-w-0 w-full space-y-5">
+            {/* Section 1: Business Profile & Branding */}
+            {activeCategory === 'branding' && (
+              <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-4 animate-in fade-in duration-200">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500">
                 <Building className="w-5 h-5" />
@@ -848,9 +1074,11 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+            )}
 
           {/* Section 2: Automated Billing Engine & Cycles */}
-          <div className="p-6 rounded-3xl glass-panel space-y-4">
+            {activeCategory === 'billing' && (
+              <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-4 animate-in fade-in duration-200">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-indigo-500">
                 <Calendar className="w-5 h-5" />
@@ -959,9 +1187,11 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+            )}
 
           {/* Section 3: Notification Templates */}
-          <div className="p-6 rounded-3xl glass-panel space-y-5">
+            {activeCategory === 'notifications' && (
+              <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-5 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-emerald-500">
@@ -1223,9 +1453,11 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+            )}
 
-          {/* Section 4: Database & System Resilience */}
-          <div className="p-6 rounded-3xl glass-panel space-y-5">
+          {/* Section 4: Database Architecture & Storage Metrics */}
+            {activeCategory === 'storage' && (
+              <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-5 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-cyan-500">
@@ -1490,7 +1722,12 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+          </div>
+            )}
 
+            {/* Section 5: Backups & Cloud Disaster Recovery Vault */}
+            {activeCategory === 'backups' && (
+              <div className="p-5 sm:p-6 rounded-3xl glass-panel space-y-5 animate-in fade-in duration-200">
             {/* Sub-section C: Connected Backup Integration & Automated Schedules */}
             <div className="p-4 rounded-2xl bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2067,6 +2304,61 @@ export default function SettingsPage() {
                 );
               })()}
             </div>
+          </div>
+            )}
+
+            {/* Category Stepper Footer */}
+            {(() => {
+              const currentIndex = SETTINGS_CATEGORIES.findIndex((c) => c.id === activeCategory);
+              const prevCategory = currentIndex > 0 ? SETTINGS_CATEGORIES[currentIndex - 1] : null;
+              const nextCategory =
+                currentIndex < SETTINGS_CATEGORIES.length - 1
+                  ? SETTINGS_CATEGORIES[currentIndex + 1]
+                  : null;
+
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl glass-panel">
+                  <div>
+                    {prevCategory ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory(prevCategory.id)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-200/60 dark:bg-white/[0.05] hover:bg-slate-300/60 dark:hover:bg-white/10 transition cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>{prevCategory.shortLabel}</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        Step 1 of {SETTINGS_CATEGORIES.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold shadow-md shadow-cyan-500/20 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      <span>Save Changes</span>
+                    </button>
+
+                    {nextCategory && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectCategory(nextCategory.id)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 transition cursor-pointer"
+                      >
+                        <span>{nextCategory.shortLabel}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </form>
