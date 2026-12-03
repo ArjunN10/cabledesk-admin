@@ -20,7 +20,31 @@ export interface ISuspension {
   from: Date;
   until?: Date;
   by: Types.ObjectId;
+  suspendedAt?: Date;
   confirmationName?: string;
+}
+
+export interface ISuspensionHistory {
+  _id?: Types.ObjectId;
+  type: SuspensionType;
+  reason: string;
+  from: Date;
+  until?: Date;
+  by: Types.ObjectId;
+  suspendedAt: Date;
+  confirmationName?: string;
+  billingPausedFromMonth?: {
+    year: number;
+    month: number;
+  };
+  resumedAt?: Date;
+  resumedBy?: Types.ObjectId;
+  resumptionType?: 'MANUAL' | 'AUTOMATIC';
+  resumedNote?: string;
+  billingResumedFromMonth?: {
+    year: number;
+    month: number;
+  };
 }
 
 export interface IClientRemark {
@@ -62,6 +86,8 @@ export interface IClient {
   };
   status: ClientStatus;
   suspension?: ISuspension;
+  lastReactivatedAt?: Date;
+  suspensionHistory: ISuspensionHistory[];
   collectionEditUnlock?: ICollectionEditUnlock;
   remarks: IClientRemark[];
   walletBalanceMinor: number;
@@ -95,6 +121,35 @@ const RemarkSchema = new Schema<IClientRemark>(
     text: { type: String, required: true, trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const SuspensionHistorySchema = new Schema<ISuspensionHistory>(
+  {
+    type: {
+      type: String,
+      enum: Object.values(SuspensionType),
+      required: true,
+    },
+    reason: { type: String, required: true, trim: true },
+    from: { type: Date, required: true },
+    until: { type: Date },
+    by: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    suspendedAt: { type: Date, default: Date.now, required: true },
+    confirmationName: { type: String, trim: true },
+    billingPausedFromMonth: {
+      year: { type: Number },
+      month: { type: Number, min: 1, max: 12 },
+    },
+    resumedAt: { type: Date },
+    resumedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    resumptionType: { type: String, enum: ['MANUAL', 'AUTOMATIC'] },
+    resumedNote: { type: String, trim: true },
+    billingResumedFromMonth: {
+      year: { type: Number },
+      month: { type: Number, min: 1, max: 12 },
+    },
   },
   { _id: true }
 );
@@ -140,12 +195,15 @@ const ClientSchema = new Schema<ClientDocument>(
           from: { type: Date },
           until: { type: Date },
           by: { type: Schema.Types.ObjectId, ref: 'User' },
+          suspendedAt: { type: Date },
           confirmationName: { type: String },
         },
         { _id: false }
       ),
       default: undefined,
     },
+    lastReactivatedAt: { type: Date },
+    suspensionHistory: { type: [SuspensionHistorySchema], default: [] },
     collectionEditUnlock: {
       type: new Schema(
         {

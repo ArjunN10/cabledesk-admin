@@ -5,6 +5,7 @@ import {
   CreateClientSchema,
   UpdateClientSchema,
   SuspendClientSchema,
+  ReinstateClientSchema,
   AddRemarkSchema,
   ClientListQuerySchema,
   Client360QuerySchema,
@@ -173,11 +174,17 @@ export class ClientController {
   async reinstate(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id as string;
+      const parsed = ReinstateClientSchema.parse(req.body ?? {});
       const actorId = new Types.ObjectId(req.user!.id);
-      const client = await clientService.reinstateClient(id, actorId, {
-        ip: req.ip,
-        userAgent: req.get('user-agent'),
-      });
+      const client = await clientService.reinstateClient(
+        id,
+        actorId,
+        {
+          ip: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+        parsed
+      );
 
       res.json({
         success: true,

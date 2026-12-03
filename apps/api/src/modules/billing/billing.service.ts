@@ -1,5 +1,6 @@
 import type { ClientSession, Types } from 'mongoose';
 import { ClientModel, type ClientDocument } from '../clients/client.model.js';
+import { findSuspensionForMonth } from '../clients/suspension.utils.js';
 import { MonthlyDueModel, type MonthlyDueDocument } from '../dues/due.model.js';
 import { LedgerEntryModel } from '../ledger/ledger.model.js';
 import { WalletTransactionModel } from '../wallet/wallet.model.js';
@@ -82,18 +83,13 @@ export class BillingService {
         continue;
       }
 
-      // Check suspension rule: if client is suspended and pauseBillingOnSuspension is true
+      // Check suspension rule: skip both active and historical suspension months when pauseBillingOnSuspension is enabled
       if (
         settings.pauseBillingOnSuspension &&
-        client.status !== ClientStatus.ACTIVE &&
-        client.suspension?.from
+        findSuspensionForMonth(client, year, month)
       ) {
-        const suspFrom = client.suspension.from;
-        const suspMonths = suspFrom.getFullYear() * 12 + (suspFrom.getMonth() + 1);
-        if (m >= suspMonths) {
-          // Skip billing during suspension
-          continue;
-        }
+        // Skip billing during suspended month (never back-bill suspended periods)
+        continue;
       }
 
       const isFirstMonth = m === startTotalMonths;
@@ -242,7 +238,7 @@ export class BillingService {
 
     const activeClients = await ClientModel.find({
       status: ClientStatus.ACTIVE,
-      deletedAt: { $exists: false },
+      $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     });
 
     let count = 0;

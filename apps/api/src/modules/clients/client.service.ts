@@ -12,8 +12,14 @@ import { getNextSequence, formatClientCode, formatReceiptNo } from '../counters/
 import { billingService } from '../billing/billing.service.js';
 import { paymentService } from '../payments/payment.service.js';
 import { notificationService } from '../notifications/notification.service.js';
+import { getSettings } from '../settings/setting.model.js';
 import { AppError } from '../../core/errors/app-error.js';
 import { createAuditLog } from '../audit/audit.service.js';
+import {
+  findSuspensionForMonth,
+  dateToYearMonthIndex,
+  toYearMonthIndex,
+} from './suspension.utils.js';
 import {
   assertMinorUnit,
   add,
@@ -37,6 +43,7 @@ import type {
   CreateClientInput,
   UpdateClientInput,
   SuspendClientInput,
+  ReinstateClientInput,
   ClientListFilters,
   Client360View,
   MonthGridItem,
@@ -357,6 +364,14 @@ export class ClientService {
     let pendingMonthsCount = 0;
     let preActiveMonthsCount = 0;
     let upcomingMonthsCount = 0;
+    let suspendedMonthsCount = 0;
+
+    const formatCalendarDate = (d: Date | string): string =>
+      new Date(d).toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
 
     for (let m = 1; m <= 12; m++) {
       const monthName = MONTH_NAMES[m - 1] || `Month ${m}`;
@@ -452,15 +467,38 @@ export class ClientService {
         const isFuture =
           year > currentYear || (year === currentYear && m > currentMonth);
 
+        const suspMatch = !isBeforeActivation
+          ? findSuspensionForMonth(client, year, m, { forCalendarFuture: isFuture })
+          : null;
+
         let status: MonthGridItem['status'] = 'NOT_ACTIVE';
         let statusLabel = 'Not Active';
         let note = `Account registered in ${MONTH_NAMES[startMonth - 1] || 'Month ' + startMonth} ${startYear}`;
+        let suspensionInfo: MonthGridItem['suspensionInfo'];
 
         if (isBeforeActivation) {
           status = 'NOT_ACTIVE';
           statusLabel = 'Not Active';
           note = `Pre-activation (Joined ${MONTH_NAMES[startMonth - 1] || 'Month ' + startMonth} ${startYear})`;
           preActiveMonthsCount++;
+        } else if (suspMatch) {
+          status = 'SUSPENDED';
+          statusLabel = 'Suspended';
+          const fromLabel = formatCalendarDate(suspMatch.from);
+          const endDetail = suspMatch.resumedAt
+            ? ` · Reactivated ${formatCalendarDate(suspMatch.resumedAt)}`
+            : suspMatch.until
+            ? ` · Until ${formatCalendarDate(suspMatch.until)}`
+            : '';
+          note = `Suspended ${fromLabel}${endDetail} — ${suspMatch.reason} (Billing paused)`;
+          suspensionInfo = {
+            type: suspMatch.type,
+            reason: suspMatch.reason,
+            from: suspMatch.from,
+            until: suspMatch.until,
+            resumedAt: suspMatch.resumedAt,
+          };
+          suspendedMonthsCount++;
         } else if (isFuture) {
           status = 'UPCOMING';
           statusLabel = 'Upcoming';
@@ -491,6 +529,7 @@ export class ClientService {
           isCurrentMonth,
           isBeforeActivation,
           isFuture,
+          suspensionInfo,
         });
       }
     }
@@ -533,6 +572,7 @@ export class ClientService {
           pendingMonthsCount,
           preActiveMonthsCount,
           upcomingMonthsCount,
+          suspendedMonthsCount,
         },
       },
       recentPayments,
@@ -643,7 +683,9 @@ export class ClientService {
   }
 
   /**
-   * Suspends a client (Temporary or Permanent).
+   * Suspends a client (Temporary or Permanent), records exact dates & history,
+   * and stops billing for suspended months (reversing untouched uncollected dues
+   * from the suspension month onward).
    */
   async suspendClient(
     id: string,
@@ -651,53 +693,156 @@ export class ClientService {
     actorId: Types.ObjectId,
     reqMeta?: { ip?: string; userAgent?: string }
   ): Promise<ClientDocument> {
-    const client = await this.clientRepo.findById(id);
-    if (!client) {
-      throw new AppError(404, 'NOT_FOUND', 'Client not found');
-    }
+    const session = await mongoose.startSession();
+    session.startTransaction();
 
-    if (
-      client.status === ClientStatus.SUSPENDED_TEMPORARY ||
-      client.status === ClientStatus.SUSPENDED_PERMANENT
-    ) {
-      throw new AppError(400, 'ALREADY_SUSPENDED', `Client is already ${client.status}`);
-    }
+    let savedClient: ClientDocument;
+    let suspendedAt: Date;
+    let fromDate: Date;
+    let untilDate: Date | undefined;
+    let stoppedMonthsCount = 0;
 
-    // Permanent suspension requires confirmation name match
-    if (input.type === SuspensionType.PERMANENT) {
-      if (!input.confirmationName || input.confirmationName.trim() !== client.name.trim()) {
+    try {
+      const client = await this.clientRepo.findById(id, session);
+      if (!client) {
+        throw new AppError(404, 'NOT_FOUND', 'Client not found');
+      }
+
+      if (
+        client.status === ClientStatus.SUSPENDED_TEMPORARY ||
+        client.status === ClientStatus.SUSPENDED_PERMANENT
+      ) {
+        throw new AppError(400, 'ALREADY_SUSPENDED', `Client is already ${client.status}`);
+      }
+
+      // Permanent suspension requires confirmation name match
+      if (input.type === SuspensionType.PERMANENT) {
+        if (!input.confirmationName || input.confirmationName.trim() !== client.name.trim()) {
+          throw new AppError(
+            400,
+            'CONFIRMATION_MISMATCH',
+            'Confirmation name does not match the client name'
+          );
+        }
+        client.status = ClientStatus.SUSPENDED_PERMANENT;
+      } else {
+        client.status = ClientStatus.SUSPENDED_TEMPORARY;
+      }
+
+      suspendedAt = new Date();
+      fromDate = input.from ? new Date(input.from) : suspendedAt;
+      untilDate =
+        input.type === SuspensionType.TEMPORARY && input.until
+          ? new Date(input.until)
+          : undefined;
+
+      if (untilDate && untilDate.getTime() <= fromDate.getTime()) {
         throw new AppError(
           400,
-          'CONFIRMATION_MISMATCH',
-          'Confirmation name does not match the client name'
+          'INVALID_DATES',
+          'Auto-reinstatement date must be after the suspension date'
         );
       }
-      client.status = ClientStatus.SUSPENDED_PERMANENT;
-    } else {
-      client.status = ClientStatus.SUSPENDED_TEMPORARY;
+
+      const trimmedReason = input.reason.trim();
+      const trimmedConfirm = input.confirmationName?.trim();
+
+      client.suspension = {
+        type: input.type,
+        reason: trimmedReason,
+        from: fromDate,
+        until: untilDate,
+        by: actorId,
+        suspendedAt,
+        confirmationName: trimmedConfirm,
+      };
+
+      if (!Array.isArray(client.suspensionHistory)) {
+        client.suspensionHistory = [];
+      }
+      client.suspensionHistory.push({
+        type: input.type,
+        reason: trimmedReason,
+        from: fromDate,
+        until: untilDate,
+        by: actorId,
+        suspendedAt,
+        confirmationName: trimmedConfirm,
+        billingPausedFromMonth: {
+          year: fromDate.getFullYear(),
+          month: fromDate.getMonth() + 1,
+        },
+      });
+
+      // Stop billing for untouched unpaid dues from the suspension month onward
+      const settings = await getSettings();
+      if (settings.pauseBillingOnSuspension) {
+        const suspStartYm = dateToYearMonthIndex(fromDate);
+        const uncollectedDues = await MonthlyDueModel.find({
+          clientId: client._id,
+          status: MonthlyDueStatus.UNPAID,
+          paidAmountMinor: 0,
+          waivedAmountMinor: 0,
+        }).session(session);
+
+        for (const due of uncollectedDues) {
+          if (toYearMonthIndex(due.year, due.month) >= suspStartYm) {
+            assertMinorUnit(due.billedAmountMinor, 'billedAmountMinor');
+            client.outstandingBalanceMinor = Math.max(
+              0,
+              sub(client.outstandingBalanceMinor, due.billedAmountMinor)
+            );
+            await LedgerEntryModel.create(
+              [
+                {
+                  clientId: client._id,
+                  entryType: LedgerEntryType.ADJUSTMENT,
+                  debitMinor: 0,
+                  creditMinor: due.billedAmountMinor,
+                  refMonthlyDueId: due._id,
+                  description: `Monthly billing stopped due to ${input.type.toLowerCase()} suspension (${due.year}-${String(due.month).padStart(2, '0')})`,
+                  occurredAt: suspendedAt,
+                  createdBy: actorId,
+                },
+              ],
+              { session }
+            );
+            await MonthlyDueModel.deleteOne({ _id: due._id }, { session });
+            stoppedMonthsCount++;
+          }
+        }
+      }
+
+      const fromStr = fromDate.toISOString().slice(0, 10);
+      const untilStr = untilDate ? ` until ${untilDate.toISOString().slice(0, 10)}` : '';
+      client.remarks.push({
+        text: `Suspended (${input.type.toLowerCase()}) effective ${fromStr}${untilStr}. Reason: ${trimmedReason}. Monthly billing paused.`,
+        createdBy: actorId,
+        createdAt: suspendedAt,
+      });
+
+      await client.save({ session });
+      await session.commitTransaction();
+      savedClient = client;
+    } catch (err) {
+      await session.abortTransaction();
+      throw err;
+    } finally {
+      await session.endSession();
     }
-
-    client.suspension = {
-      type: input.type,
-      reason: input.reason.trim(),
-      from: input.from ? new Date(input.from) : new Date(),
-      until: input.until ? new Date(input.until) : undefined,
-      by: actorId,
-      confirmationName: input.confirmationName?.trim(),
-    };
-
-    await client.save();
 
     await createAuditLog({
       actorId,
       action: 'CLIENT_SUSPENDED',
       entity: 'Client',
-      entityId: client._id.toString(),
+      entityId: savedClient._id.toString(),
       after: {
         type: input.type,
         reason: input.reason,
-        from: client.suspension?.from,
-        until: client.suspension?.until,
+        from: fromDate,
+        until: untilDate,
+        suspendedAt,
+        stoppedMonthsCount,
       },
       ip: reqMeta?.ip,
       userAgent: reqMeta?.userAgent,
@@ -706,115 +851,229 @@ export class ClientService {
     // Notify administrators and assigned agent of client suspension
     await notificationService.createNotification({
       recipientRole: UserRole.ADMIN,
-      title: `Client Suspended: ${client.name} (${client.clientCode})`,
-      message: `${client.name} (${client.clientCode}) has been suspended (${input.type.toLowerCase()}). Reason: ${input.reason}`,
+      title: `Client Suspended: ${savedClient.name} (${savedClient.clientCode})`,
+      message: `${savedClient.name} (${savedClient.clientCode}) has been suspended (${input.type.toLowerCase()}) effective ${fromDate.toISOString().slice(0, 10)}. Reason: ${input.reason}. Monthly billing is paused.`,
       type: 'SUSPENSION',
       severity: 'WARNING',
       metadata: {
-        clientId: client._id,
-        clientCode: client.clientCode,
-        clientName: client.name,
+        clientId: savedClient._id,
+        clientCode: savedClient.clientCode,
+        clientName: savedClient.name,
         suspensionType: input.type,
         reason: input.reason,
-        from: client.suspension?.from,
-        until: client.suspension?.until,
+        from: fromDate,
+        until: untilDate,
       },
     });
 
-    if (client.assignedAgentId) {
+    if (savedClient.assignedAgentId) {
       await notificationService.createNotification({
-        recipientId: client.assignedAgentId,
-        title: `Assigned Client Suspended: ${client.name}`,
-        message: `${client.name} (${client.clientCode}) has been suspended. Reason: ${input.reason}`,
+        recipientId: savedClient.assignedAgentId,
+        title: `Assigned Client Suspended: ${savedClient.name}`,
+        message: `${savedClient.name} (${savedClient.clientCode}) has been suspended effective ${fromDate.toISOString().slice(0, 10)}. Reason: ${input.reason}`,
         type: 'SUSPENSION',
         severity: 'WARNING',
         metadata: {
-          clientId: client._id,
-          clientCode: client.clientCode,
-          clientName: client.name,
+          clientId: savedClient._id,
+          clientCode: savedClient.clientCode,
+          clientName: savedClient.name,
           suspensionType: input.type,
           reason: input.reason,
+          from: fromDate,
+          until: untilDate,
         },
       });
     }
 
-    const populated = await this.clientRepo.findByIdWithDetails(client._id);
-    return populated || client;
+    const populated = await this.clientRepo.findByIdWithDetails(savedClient._id);
+    return populated || savedClient;
   }
 
   /**
-   * Lifts suspension and restores client to ACTIVE.
+   * Lifts suspension, records exact reactivation date in suspensionHistory,
+   * restores client to ACTIVE, and restarts monthly billing strictly from the
+   * reactivation month onward (never back-billing skipped suspended months).
    */
   async reinstateClient(
     id: string,
     actorId: Types.ObjectId,
-    reqMeta?: { ip?: string; userAgent?: string }
+    reqMeta?: { ip?: string; userAgent?: string },
+    input?: ReinstateClientInput,
+    options?: { isAutomatic?: boolean }
   ): Promise<ClientDocument> {
-    const client = await this.clientRepo.findById(id);
-    if (!client) {
-      throw new AppError(404, 'NOT_FOUND', 'Client not found');
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    let savedClient: ClientDocument;
+    let previousStatus: ClientStatus;
+    let previousSuspension: ClientDocument['suspension'];
+    let resumedAt: Date;
+    let resumeYear: number;
+    let resumeMonth: number;
+    const isAutomatic = Boolean(options?.isAutomatic);
+
+    try {
+      const client = await this.clientRepo.findById(id, session);
+      if (!client) {
+        throw new AppError(404, 'NOT_FOUND', 'Client not found');
+      }
+
+      if (
+        client.status !== ClientStatus.SUSPENDED_TEMPORARY &&
+        client.status !== ClientStatus.SUSPENDED_PERMANENT
+      ) {
+        throw new AppError(400, 'NOT_SUSPENDED', 'Client is not currently suspended');
+      }
+
+      previousStatus = client.status;
+      previousSuspension = client.suspension ? { ...client.suspension } : undefined;
+      resumedAt = input?.resumedAt ? new Date(input.resumedAt) : new Date();
+      resumeYear = resumedAt.getFullYear();
+      resumeMonth = resumedAt.getMonth() + 1;
+      const trimmedNote = input?.note?.trim();
+
+      client.status = ClientStatus.ACTIVE;
+      client.lastReactivatedAt = resumedAt;
+
+      if (!Array.isArray(client.suspensionHistory)) {
+        client.suspensionHistory = [];
+      }
+
+      // Close the latest open suspension entry, or backfill from active suspension
+      const openIdx = [...client.suspensionHistory]
+        .reverse()
+        .findIndex((entry) => !entry.resumedAt);
+
+      if (openIdx !== -1) {
+        const targetIdx = client.suspensionHistory.length - 1 - openIdx;
+        const entry = client.suspensionHistory[targetIdx];
+        if (entry) {
+          entry.resumedAt = resumedAt;
+          if (!isAutomatic) {
+            entry.resumedBy = actorId;
+          }
+          entry.resumptionType = isAutomatic ? 'AUTOMATIC' : 'MANUAL';
+          if (trimmedNote) {
+            entry.resumedNote = trimmedNote;
+          }
+          entry.billingResumedFromMonth = { year: resumeYear, month: resumeMonth };
+        }
+      } else if (previousSuspension?.from) {
+        client.suspensionHistory.push({
+          type: previousSuspension.type,
+          reason: previousSuspension.reason,
+          from: previousSuspension.from,
+          until: previousSuspension.until,
+          by: previousSuspension.by,
+          suspendedAt: previousSuspension.suspendedAt || previousSuspension.from,
+          confirmationName: previousSuspension.confirmationName,
+          billingPausedFromMonth: {
+            year: new Date(previousSuspension.from).getFullYear(),
+            month: new Date(previousSuspension.from).getMonth() + 1,
+          },
+          resumedAt,
+          resumedBy: isAutomatic ? undefined : actorId,
+          resumptionType: isAutomatic ? 'AUTOMATIC' : 'MANUAL',
+          resumedNote: trimmedNote,
+          billingResumedFromMonth: { year: resumeYear, month: resumeMonth },
+        });
+      }
+
+      const fromLabel = previousSuspension?.from
+        ? new Date(previousSuspension.from).toISOString().slice(0, 10)
+        : 'N/A';
+      const resumedLabel = resumedAt.toISOString().slice(0, 10);
+      const resumeMonthName = MONTH_NAMES[resumeMonth - 1] || `Month ${resumeMonth}`;
+      client.remarks.push({
+        text: `${isAutomatic ? 'Automatically reinstated' : 'Reactivated'}: Suspension (from ${fromLabel}) lifted on ${resumedLabel}. Monthly billing restarted from ${resumeMonthName} ${resumeYear}.${trimmedNote ? ` Note: ${trimmedNote}` : ''}`,
+        createdBy: isAutomatic ? client.assignedAgentId || client._id : actorId,
+        createdAt: resumedAt,
+      });
+
+      client.set('suspension', undefined);
+      await client.save({ session });
+      await ClientModel.updateOne(
+        { _id: client._id },
+        { $unset: { suspension: 1 } },
+        { session }
+      );
+
+      // Restart billing starting strictly from the reactivation month (skipped suspended months stay unbilled)
+      const billingActorId = isAutomatic ? client.assignedAgentId || client._id : actorId;
+      await billingService.ensureDuesUpTo(
+        client,
+        resumeYear,
+        resumeMonth,
+        billingActorId,
+        session
+      );
+
+      await session.commitTransaction();
+      savedClient = client;
+    } catch (err) {
+      await session.abortTransaction();
+      throw err;
+    } finally {
+      await session.endSession();
     }
-
-    if (
-      client.status !== ClientStatus.SUSPENDED_TEMPORARY &&
-      client.status !== ClientStatus.SUSPENDED_PERMANENT
-    ) {
-      throw new AppError(400, 'NOT_SUSPENDED', 'Client is not currently suspended');
-    }
-
-    const previousStatus = client.status;
-    const previousSuspension = client.suspension;
-
-    client.status = ClientStatus.ACTIVE;
-    client.set('suspension', undefined);
-    await ClientModel.updateOne({ _id: client._id }, { $unset: { suspension: 1 } });
-    await client.save();
 
     await createAuditLog({
       actorId,
-      action: 'CLIENT_REINSTATED',
+      action: isAutomatic ? 'CLIENT_REINSTATED_AUTOMATIC' : 'CLIENT_REINSTATED',
       entity: 'Client',
-      entityId: client._id.toString(),
+      entityId: savedClient._id.toString(),
       before: {
         previousStatus,
         previousSuspension,
+      },
+      after: {
+        status: ClientStatus.ACTIVE,
+        resumedAt,
+        billingResumedFromMonth: { year: resumeYear, month: resumeMonth },
+        note: input?.note,
       },
       ip: reqMeta?.ip,
       userAgent: reqMeta?.userAgent,
     });
 
     // Notify administrators and assigned agent of client reinstatement
+    const resumeMonthLabel = `${MONTH_NAMES[resumeMonth - 1] || `Month ${resumeMonth}`} ${resumeYear}`;
     await notificationService.createNotification({
       recipientRole: UserRole.ADMIN,
-      title: `Client Reactivated: ${client.name} (${client.clientCode})`,
-      message: `${client.name} (${client.clientCode}) has been reactivated and service connection restored.`,
+      title: isAutomatic
+        ? `Client Reinstated: ${savedClient.name} (${savedClient.clientCode})`
+        : `Client Reactivated: ${savedClient.name} (${savedClient.clientCode})`,
+      message: `${savedClient.name} (${savedClient.clientCode}) was ${isAutomatic ? 'automatically ' : ''}reinstated on ${resumedAt.toISOString().slice(0, 10)}. Monthly billing resumed from ${resumeMonthLabel}.`,
       type: 'REINSTATEMENT',
       severity: 'SUCCESS',
       metadata: {
-        clientId: client._id,
-        clientCode: client.clientCode,
-        clientName: client.name,
+        clientId: savedClient._id,
+        clientCode: savedClient.clientCode,
+        clientName: savedClient.name,
         actorId,
+        resumedAt,
+        billingResumedFromMonth: { year: resumeYear, month: resumeMonth },
       },
     });
 
-    if (client.assignedAgentId) {
+    if (savedClient.assignedAgentId) {
       await notificationService.createNotification({
-        recipientId: client.assignedAgentId,
-        title: `Assigned Client Reactivated: ${client.name}`,
-        message: `${client.name} (${client.clientCode}) has been reactivated and restored to active status.`,
+        recipientId: savedClient.assignedAgentId,
+        title: `Assigned Client Reactivated: ${savedClient.name}`,
+        message: `${savedClient.name} (${savedClient.clientCode}) has been reactivated on ${resumedAt.toISOString().slice(0, 10)}. Billing resumed from ${resumeMonthLabel}.`,
         type: 'REINSTATEMENT',
         severity: 'SUCCESS',
         metadata: {
-          clientId: client._id,
-          clientCode: client.clientCode,
-          clientName: client.name,
+          clientId: savedClient._id,
+          clientCode: savedClient.clientCode,
+          clientName: savedClient.name,
+          resumedAt,
         },
       });
     }
 
-    const populated = await this.clientRepo.findByIdWithDetails(client._id);
-    return populated || client;
+    const populated = await this.clientRepo.findByIdWithDetails(savedClient._id);
+    return populated || savedClient;
   }
 
   /**

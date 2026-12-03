@@ -1,8 +1,22 @@
 import type { Types } from 'mongoose';
 import type { ClientStatus, SuspensionType, ServiceType, PaymentMethod, CollectionType } from '@cabledesk/shared';
-import type { IClient, ISubscription, ISuspension, IClientRemark, ICollectionEditUnlock } from './client.model.js';
+import type {
+  IClient,
+  ISubscription,
+  ISuspension,
+  ISuspensionHistory,
+  IClientRemark,
+  ICollectionEditUnlock,
+} from './client.model.js';
 
-export type { IClient, ISubscription, ISuspension, IClientRemark, ICollectionEditUnlock };
+export type {
+  IClient,
+  ISubscription,
+  ISuspension,
+  ISuspensionHistory,
+  IClientRemark,
+  ICollectionEditUnlock,
+};
 
 export interface CreateClientSubscriptionInput {
   serviceType: ServiceType;
@@ -63,6 +77,11 @@ export interface SuspendClientInput {
   confirmationName?: string;
 }
 
+export interface ReinstateClientInput {
+  resumedAt?: Date;
+  note?: string;
+}
+
 export interface AddRemarkInput {
   text: string;
 }
@@ -100,6 +119,14 @@ export interface ClientListSummary {
   dateFilterActive: boolean;
 }
 
+export interface MonthGridSuspensionInfo {
+  type: SuspensionType;
+  reason: string;
+  from: Date;
+  until?: Date;
+  resumedAt?: Date;
+}
+
 export interface MonthGridItem {
   month: number;
   monthName: string;
@@ -108,6 +135,7 @@ export interface MonthGridItem {
     | 'PARTIAL'
     | 'UNPAID'
     | 'WAIVED'
+    | 'SUSPENDED'
     | 'UPCOMING'
     | 'FUTURE'
     | 'NOT_ACTIVE'
@@ -126,6 +154,7 @@ export interface MonthGridItem {
   isCurrentMonth?: boolean;
   isBeforeActivation?: boolean;
   isFuture?: boolean;
+  suspensionInfo?: MonthGridSuspensionInfo;
 }
 
 export interface Client360View {
@@ -144,6 +173,7 @@ export interface Client360View {
       pendingMonthsCount?: number;
       preActiveMonthsCount?: number;
       upcomingMonthsCount?: number;
+      suspendedMonthsCount?: number;
     };
   };
   recentPayments: unknown[];

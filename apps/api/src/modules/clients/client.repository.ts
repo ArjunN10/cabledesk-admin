@@ -45,6 +45,9 @@ export class ClientRepository {
       .populate('subscriptions.planId', 'name priceMinor speed validityDays')
       .populate('subscriptions.additionalProviderIds', 'name code')
       .populate('additionalProviderIds', 'name code')
+      .populate('suspension.by', 'name role')
+      .populate('suspensionHistory.by', 'name role')
+      .populate('suspensionHistory.resumedBy', 'name role')
       .populate('remarks.createdBy', 'name role');
   }
 

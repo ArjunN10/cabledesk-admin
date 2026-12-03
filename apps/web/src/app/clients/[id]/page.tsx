@@ -126,8 +126,25 @@ interface Client360Data {
       reason: string;
       from: string;
       until?: string;
-      suspendedAt: string;
+      suspendedAt?: string;
+      by?: { _id: string; name: string; role?: string } | string;
     };
+    lastReactivatedAt?: string;
+    suspensionHistory?: Array<{
+      _id?: string;
+      type: SuspensionType;
+      reason: string;
+      from: string;
+      until?: string;
+      by?: { _id: string; name: string; role?: string } | string;
+      suspendedAt: string;
+      billingPausedFromMonth?: { year: number; month: number };
+      resumedAt?: string;
+      resumedBy?: { _id: string; name: string; role?: string } | string;
+      resumptionType?: 'MANUAL' | 'AUTOMATIC';
+      resumedNote?: string;
+      billingResumedFromMonth?: { year: number; month: number };
+    }>;
     remarks?: Array<{
       _id: string;
       text: string;
@@ -163,6 +180,7 @@ interface Client360Data {
         | 'PARTIAL'
         | 'UNPAID'
         | 'WAIVED'
+        | 'SUSPENDED'
         | 'UPCOMING'
         | 'FUTURE'
         | 'NOT_ACTIVE'
@@ -181,6 +199,13 @@ interface Client360Data {
       isCurrentMonth?: boolean;
       isBeforeActivation?: boolean;
       isFuture?: boolean;
+      suspensionInfo?: {
+        type: SuspensionType;
+        reason: string;
+        from: string;
+        until?: string;
+        resumedAt?: string;
+      };
     }>;
     yearSummary: {
       totalBilledMinor: number;
@@ -193,6 +218,7 @@ interface Client360Data {
       pendingMonthsCount?: number;
       preActiveMonthsCount?: number;
       upcomingMonthsCount?: number;
+      suspendedMonthsCount?: number;
     };
   };
   recentPayments: Array<{
@@ -258,7 +284,7 @@ export default function ClientProfileDashboardPage({
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [activeTab, setActiveTab] = useState<'calendar' | 'payments' | 'profile' | 'wallet' | 'ledger' | 'remarks'>('calendar');
   const [calendarViewMode, setCalendarViewMode] = useState<'grid' | 'table'>('grid');
-  const [calendarStatusFilter, setCalendarStatusFilter] = useState<'all' | 'active' | 'pending' | 'settled'>('all');
+  const [calendarStatusFilter, setCalendarStatusFilter] = useState<'all' | 'active' | 'pending' | 'settled' | 'suspended'>('all');
   const [calendarScope, setCalendarScope] = useState<'focus' | 'all'>('focus');
 
   // Quick Action Modals
@@ -267,9 +293,16 @@ export default function ClientProfileDashboardPage({
   const [isPostingRemark, setIsPostingRemark] = useState(false);
   const [copiedMac, setCopiedMac] = useState(false);
 
-  // Super Admin Suspension Modal state
+  // Super Admin Suspension & Reactivation Modal state
   const [isSuspendModalOpen, setIsSuspendModalOpen] = useState(false);
+  const [suspendType, setSuspendType] = useState<SuspensionType>(SuspensionType.TEMPORARY);
+  const [suspendFrom, setSuspendFrom] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [suspendUntil, setSuspendUntil] = useState<string>('');
+  const [suspendConfirmationName, setSuspendConfirmationName] = useState('');
   const [suspendReason, setSuspendReason] = useState('');
+  const [isReinstateModalOpen, setIsReinstateModalOpen] = useState(false);
+  const [reinstateDate, setReinstateDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [reinstateNote, setReinstateNote] = useState('');
   const [isSubmittingSuspension, setIsSubmittingSuspension] = useState(false);
 
   // Professional Printable & Downloadable Digital Receipt Modal state
@@ -403,28 +436,65 @@ export default function ClientProfileDashboardPage({
       if (isCurrentlySuspended) {
         const res = await apiClient(`/api/v1/clients/${clientId}/reinstate`, {
           method: 'POST',
-        });
-        if (res.success) {
-          toast.success(`Client ${data.client.name} has been reinstated`);
-          void fetchClient360(selectedYear, false);
-        }
-      } else {
-        if (!suspendReason.trim()) {
-          toast.error('Please specify a suspension reason');
-          setIsSubmittingSuspension(false);
-          return;
-        }
-        const res = await apiClient(`/api/v1/clients/${clientId}/suspend`, {
-          method: 'POST',
           body: JSON.stringify({
-            type: SuspensionType.TEMPORARY,
-            reason: suspendReason.trim(),
+            resumedAt: reinstateDate || undefined,
+            note: reinstateNote.trim() || undefined,
           }),
         });
         if (res.success) {
-          toast.success(`Client ${data.client.name} has been suspended`);
+          toast.success(`Client ${data.client.name} reactivated & billing restarted`);
+          setIsReinstateModalOpen(false);
+          setReinstateNote('');
+          void fetchClient360(selectedYear, false);
+        }
+      } else {
+        if (!suspendReason.trim() || suspendReason.trim().length < 3) {
+          toast.error('Please specify a valid suspension reason (at least 3 characters)');
+          setIsSubmittingSuspension(false);
+          return;
+        }
+        if (
+          suspendType === SuspensionType.PERMANENT &&
+          suspendConfirmationName.trim() !== data.client.name.trim()
+        ) {
+          toast.error('Confirmation name must exactly match the client name');
+          setIsSubmittingSuspension(false);
+          return;
+        }
+        if (
+          suspendType === SuspensionType.TEMPORARY &&
+          suspendUntil &&
+          suspendFrom &&
+          new Date(suspendUntil) <= new Date(suspendFrom)
+        ) {
+          toast.error('Auto-reactivation date must be after the suspension date');
+          setIsSubmittingSuspension(false);
+          return;
+        }
+
+        const res = await apiClient(`/api/v1/clients/${clientId}/suspend`, {
+          method: 'POST',
+          body: JSON.stringify({
+            type: suspendType,
+            reason: suspendReason.trim(),
+            from: suspendFrom || undefined,
+            until:
+              suspendType === SuspensionType.TEMPORARY && suspendUntil
+                ? suspendUntil
+                : undefined,
+            confirmationName:
+              suspendType === SuspensionType.PERMANENT
+                ? suspendConfirmationName.trim()
+                : undefined,
+          }),
+        });
+        if (res.success) {
+          toast.success(`Client ${data.client.name} suspended & monthly billing stopped`);
           setIsSuspendModalOpen(false);
           setSuspendReason('');
+          setSuspendUntil('');
+          setSuspendConfirmationName('');
+          setSuspendType(SuspensionType.TEMPORARY);
           void fetchClient360(selectedYear, false);
         }
       }
@@ -508,12 +578,19 @@ export default function ClientProfileDashboardPage({
           if (m.month === prevMonthNum) return true;
           // Always include next month
           if (m.month === nextMonthNum) return true;
-          // Always include any month with outstanding dues
-          if (m.outstandingMinor > 0 || m.status === 'UNPAID' || m.status === 'PARTIAL') return true;
+          // Always include any month with outstanding dues or suspended cycles
+          if (
+            m.outstandingMinor > 0 ||
+            m.status === 'UNPAID' ||
+            m.status === 'PARTIAL' ||
+            m.status === 'SUSPENDED'
+          ) {
+            return true;
+          }
           return false;
         });
       } else {
-        // In past/future years, show cycles that had activity or dues
+        // In past/future years, show cycles that had activity, dues, or suspensions
         const withActivity = all.filter((m) => m.status !== 'NOT_ACTIVE' && m.status !== 'FUTURE');
         baseList = withActivity.length > 0 ? withActivity : all.slice(0, 3);
       }
@@ -522,7 +599,11 @@ export default function ClientProfileDashboardPage({
     // Apply status filter if active
     if (calendarStatusFilter === 'active') {
       return baseList.filter(
-        (m) => m.status !== 'NOT_ACTIVE' && m.status !== 'FUTURE' && m.status !== 'UPCOMING'
+        (m) =>
+          m.status !== 'NOT_ACTIVE' &&
+          m.status !== 'FUTURE' &&
+          m.status !== 'UPCOMING' &&
+          m.status !== 'SUSPENDED'
       );
     }
     if (calendarStatusFilter === 'pending') {
@@ -530,6 +611,9 @@ export default function ClientProfileDashboardPage({
     }
     if (calendarStatusFilter === 'settled') {
       return baseList.filter((m) => m.status === 'PAID' || m.status === 'WAIVED');
+    }
+    if (calendarStatusFilter === 'suspended') {
+      return all.filter((m) => m.status === 'SUSPENDED');
     }
     return baseList;
   }, [data?.calendarGrid?.months, calendarScope, selectedYear, currentSystemYear, currentMonthNum, calendarStatusFilter]);
@@ -544,10 +628,15 @@ export default function ClientProfileDashboardPage({
       settled: list.filter((m) => m.status === 'PAID' || m.status === 'WAIVED').length,
       partial: list.filter((m) => m.status === 'PARTIAL').length,
       unpaid: list.filter((m) => m.status === 'UNPAID').length,
+      suspended: list.filter((m) => m.status === 'SUSPENDED').length,
       preActive: list.filter((m) => m.status === 'NOT_ACTIVE').length,
       upcoming: list.filter((m) => m.status === 'UPCOMING' || m.status === 'FUTURE').length,
       active: list.filter(
-        (m) => m.status !== 'NOT_ACTIVE' && m.status !== 'FUTURE' && m.status !== 'UPCOMING'
+        (m) =>
+          m.status !== 'NOT_ACTIVE' &&
+          m.status !== 'FUTURE' &&
+          m.status !== 'UPCOMING' &&
+          m.status !== 'SUSPENDED'
       ).length,
     };
   }, [data?.calendarGrid?.months]);
@@ -714,8 +803,25 @@ export default function ClientProfileDashboardPage({
                       : 'bg-rose-500/15 text-rose-500 border border-rose-500/25'
                   }`}
                 >
-                  {client.status}
+                  {client.status === ClientStatus.SUSPENDED_TEMPORARY
+                    ? 'Suspended (Temporary)'
+                    : client.status === ClientStatus.SUSPENDED_PERMANENT
+                    ? 'Suspended (Permanent)'
+                    : client.status}
                 </span>
+                {client.status === ClientStatus.ACTIVE && client.lastReactivatedAt && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/25">
+                    <PlayCircle className="w-3 h-3 text-teal-500" />
+                    <span>
+                      Reactivated{' '}
+                      {new Date(client.lastReactivatedAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </span>
+                )}
                 {client.collectionType === 'ONLINE' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
                     <Globe className="w-3 h-3 text-purple-500" />
@@ -857,8 +963,15 @@ export default function ClientProfileDashboardPage({
                 type="button"
                 onClick={() => {
                   if (isClientSuspended(client.status)) {
-                    void handleToggleSuspension();
+                    setReinstateDate(new Date().toISOString().slice(0, 10));
+                    setReinstateNote('');
+                    setIsReinstateModalOpen(true);
                   } else {
+                    setSuspendType(SuspensionType.TEMPORARY);
+                    setSuspendFrom(new Date().toISOString().slice(0, 10));
+                    setSuspendUntil('');
+                    setSuspendConfirmationName('');
+                    setSuspendReason('');
                     setIsSuspendModalOpen(true);
                   }
                 }}
@@ -872,7 +985,7 @@ export default function ClientProfileDashboardPage({
                 {isClientSuspended(client.status) ? (
                   <>
                     <PlayCircle className="w-3.5 h-3.5" />
-                    <span>Reinstate</span>
+                    <span>Reactivate Client</span>
                   </>
                 ) : (
                   <>
@@ -884,6 +997,65 @@ export default function ClientProfileDashboardPage({
             )}
           </div>
         </div>
+
+        {/* ─── Active Suspension Status & Billing-Paused Banner ─── */}
+        {isClientSuspended(client.status) && client.suspension && (
+          <div className="rounded-3xl border border-amber-500/35 bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0 mt-0.5">
+                <PauseCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-black text-amber-700 dark:text-amber-300">
+                    {client.status === ClientStatus.SUSPENDED_PERMANENT
+                      ? 'Permanent Suspension — Monthly Billing Stopped'
+                      : 'Temporary Suspension — Monthly Billing Paused'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                    Since{' '}
+                    {new Date(client.suspension.from).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  {client.suspension.until && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
+                      Auto-Resume:{' '}
+                      {new Date(client.suspension.until).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-300">
+                  <span className="font-semibold">Reason:</span> {client.suspension.reason}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  No new monthly dues are billed during suspension. Passed suspended months remain marked as Suspended and will not be back-billed when reactivated.
+                </p>
+              </div>
+            </div>
+
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReinstateDate(new Date().toISOString().slice(0, 10));
+                  setReinstateNote('');
+                  setIsReinstateModalOpen(true);
+                }}
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-md shadow-emerald-500/20 transition cursor-pointer"
+              >
+                <PlayCircle className="w-4 h-4" />
+                <span>Remove Suspension &amp; Resume Billing</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* ─── Row 1: 4 Top Bento Financial Spark Cards (Unbreakable, 0 Truncation) ─── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
@@ -1208,6 +1380,20 @@ export default function ClientProfileDashboardPage({
                   >
                     Settled ({monthCounts.settled})
                   </button>
+                  {monthCounts.suspended > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCalendarStatusFilter('suspended')}
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                        calendarStatusFilter === 'suspended'
+                          ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      <PauseCircle className="w-3 h-3" />
+                      <span>Suspended ({monthCounts.suspended})</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Status Guide Legend (Compact Single Row) */}
@@ -1220,6 +1406,9 @@ export default function ClientProfileDashboardPage({
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full bg-rose-500" /> Overdue
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    <span className="w-2 h-2 rounded-full border border-dashed border-amber-500 bg-amber-500/30" /> Suspended
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
                     <span className="w-2 h-2 rounded-full border border-dashed border-slate-400 bg-slate-300/40" /> Pre-Active
@@ -1245,10 +1434,77 @@ export default function ClientProfileDashboardPage({
                       const isPartial = m.status === 'PARTIAL';
                       const isUnpaid = m.status === 'UNPAID';
                       const isWaived = m.status === 'WAIVED';
+                      const isSuspendedMonth = m.status === 'SUSPENDED';
                       const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
                       const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
                       const isCurrent = m.isCurrentMonth || (selectedYear === currentSystemYear && m.month === currentMonthNum);
                       const isPrev = selectedYear === currentSystemYear && m.month === currentMonthNum - 1;
+
+                      // Suspended Month Card (billing stopped during suspension period)
+                      if (isSuspendedMonth) {
+                        const suspFromLabel = m.suspensionInfo?.from
+                          ? new Date(m.suspensionInfo.from).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : undefined;
+                        const suspEndLabel = m.suspensionInfo?.resumedAt
+                          ? `Reactivated ${new Date(m.suspensionInfo.resumedAt).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                          : m.suspensionInfo?.until
+                          ? `Until ${new Date(m.suspensionInfo.until).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                          : 'Ongoing suspension';
+
+                        return (
+                          <div
+                            key={m.month}
+                            className={`p-3.5 sm:p-4 rounded-2xl border border-dashed border-amber-500/45 bg-amber-500/[0.06] dark:bg-amber-950/[0.18] flex flex-col justify-between min-h-[160px] transition-all group ${
+                              isCurrent ? 'ring-2 ring-amber-400/70' : ''
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
+                                  {m.monthName}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-medium">
+                                  {selectedYear}
+                                </span>
+                              </div>
+                              <span className="shrink-0 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                                Suspended
+                              </span>
+                            </div>
+
+                            <div className="py-1.5 text-center space-y-1">
+                              <PauseCircle className="w-5 h-5 text-amber-500 mx-auto group-hover:scale-110 transition-transform" />
+                              <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block">
+                                Billing Paused
+                              </span>
+                              {suspFromLabel && (
+                                <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-tight">
+                                  Suspended {suspFromLabel}
+                                </p>
+                              )}
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight truncate" title={m.note}>
+                                {suspEndLabel}
+                              </p>
+                            </div>
+
+                            <div className="mt-2 pt-1.5 border-t border-amber-500/20 text-[10px] text-amber-700 dark:text-amber-400 text-center font-bold">
+                              ₹0.00 Billed • Service Paused
+                            </div>
+                          </div>
+                        );
+                      }
 
                       // Pre-Activation Inactive Card (e.g. months before client joined)
                       if (isNotActive) {
@@ -1528,6 +1784,7 @@ export default function ClientProfileDashboardPage({
                         const isPaid = m.status === 'PAID';
                         const isPartial = m.status === 'PARTIAL';
                         const isUnpaid = m.status === 'UNPAID';
+                        const isSuspendedMonth = m.status === 'SUSPENDED';
                         const isNotActive = m.status === 'NOT_ACTIVE' || m.isBeforeActivation;
                         const isUpcoming = m.status === 'UPCOMING' || m.status === 'FUTURE';
 
@@ -1556,6 +1813,8 @@ export default function ClientProfileDashboardPage({
                                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                                     : isUnpaid
                                     ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                    : isSuspendedMonth
+                                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
                                     : isNotActive
                                     ? 'bg-slate-200 dark:bg-white/10 text-slate-400'
                                     : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
@@ -1566,7 +1825,13 @@ export default function ClientProfileDashboardPage({
                             </td>
 
                             <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
-                              {isNotActive ? '—' : <Money amountMinor={m.billedMinor} />}
+                              {isNotActive ? (
+                                '—'
+                              ) : isSuspendedMonth ? (
+                                <span className="text-amber-600 dark:text-amber-400 font-medium">₹0.00 (Paused)</span>
+                              ) : (
+                                <Money amountMinor={m.billedMinor} />
+                              )}
                             </td>
 
                             <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
@@ -1593,7 +1858,7 @@ export default function ClientProfileDashboardPage({
                             </td>
 
                             <td className="py-3 px-4 font-bold">
-                              {isNotActive || isUpcoming ? '—' : m.outstandingMinor > 0 ? (
+                              {isNotActive || isUpcoming || isSuspendedMonth ? '—' : m.outstandingMinor > 0 ? (
                                 <span className="text-rose-500">
                                   <Money amountMinor={m.outstandingMinor} />
                                 </span>
@@ -1605,6 +1870,17 @@ export default function ClientProfileDashboardPage({
                             <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
                               {isNotActive ? (
                                 <span>Joined in {activationMonthName} {activationYear} (Pre-activation)</span>
+                              ) : isSuspendedMonth ? (
+                                <div className="space-y-0.5">
+                                  <span className="text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
+                                    <PauseCircle className="w-3.5 h-3.5" /> Suspended — No monthly bill
+                                  </span>
+                                  {m.note && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                                      {m.note}
+                                    </span>
+                                  )}
+                                </div>
                               ) : isUpcoming ? (
                                 <span>Next cycle opens 1st {m.monthName}</span>
                               ) : isPaid ? (
@@ -2154,6 +2430,160 @@ export default function ClientProfileDashboardPage({
                   </div>
                 </div>
               </div>
+
+              {/* Suspension & Reactivation Timeline Card */}
+              <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl glass-icon-circle flex items-center justify-center text-amber-500 shrink-0">
+                      <History className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        Suspension &amp; Reactivation History
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                        Chronological audit of billing pauses, suspension dates, and reactivation events
+                      </p>
+                    </div>
+                  </div>
+                  {client.lastReactivatedAt && (
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                      Last Activated:{' '}
+                      {new Date(client.lastReactivatedAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
+                </div>
+
+                {!client.suspensionHistory || client.suspensionHistory.length === 0 ? (
+                  <div className="p-4 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>No suspension history recorded — continuous active billing history.</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {[...client.suspensionHistory].reverse().map((item, idx) => {
+                      const isClosed = Boolean(item.resumedAt);
+                      const pausedBy =
+                        typeof item.by === 'object' && item.by ? item.by.name : 'Super Admin';
+                      const resumedBy =
+                        item.resumptionType === 'AUTOMATIC'
+                          ? 'System Scheduler (Auto)'
+                          : typeof item.resumedBy === 'object' && item.resumedBy
+                          ? item.resumedBy.name
+                          : 'Super Admin';
+                      const formatMonthObj = (m?: { year: number; month: number }) =>
+                        m
+                          ? new Date(m.year, m.month - 1, 1).toLocaleDateString('en-IN', {
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : '—';
+
+                      return (
+                        <div
+                          key={item._id || idx}
+                          className={`p-4 rounded-2xl border text-xs space-y-2 ${
+                            isClosed
+                              ? 'bg-slate-100/60 dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10'
+                              : 'bg-amber-500/[0.07] border-amber-500/35'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                  isClosed
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
+                                    : 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                }`}
+                              >
+                                {isClosed
+                                  ? `Reactivated (${item.resumptionType === 'AUTOMATIC' ? 'Auto' : 'Manual'})`
+                                  : 'Currently Suspended'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300">
+                                {item.type === SuspensionType.PERMANENT ? 'Permanent' : 'Temporary'}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              Paused: {formatMonthObj(item.billingPausedFromMonth)} →{' '}
+                              {isClosed ? `Resumed: ${formatMonthObj(item.billingResumedFromMonth)}` : 'Billing Stopped'}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                                Suspended Date
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {new Date(item.from).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}{' '}
+                                ({pausedBy})
+                              </span>
+                            </div>
+
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                                {item.until ? 'Scheduled Until' : 'Suspension Window'}
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {item.until
+                                  ? new Date(item.until).toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })
+                                  : item.type === SuspensionType.PERMANENT
+                                  ? 'Indefinite (Permanent)'
+                                  : 'Manual reactivation'}
+                              </span>
+                            </div>
+
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                                Reactivated Date
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  isClosed
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {item.resumedAt
+                                  ? `${new Date(item.resumedAt).toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })} (${resumedBy})`
+                                  : 'Still Suspended'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200/60 dark:border-white/5">
+                            <span className="font-bold">Reason:</span> {item.reason}
+                            {item.resumedNote ? (
+                              <span className="block text-[11px] text-slate-500 mt-0.5">
+                                <span className="font-semibold">Reactivation Note:</span> {item.resumedNote}
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -2369,16 +2799,91 @@ export default function ClientProfileDashboardPage({
         {/* ─── Super Admin Suspension Modal ─── */}
         {isSuspendModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md">
-            <div className="w-full max-w-md rounded-3xl glass-panel bg-white/95 dark:bg-slate-950/90 border border-slate-200 dark:border-white/15 p-6 space-y-4 shadow-2xl">
+            <div className="w-full max-w-lg rounded-3xl glass-panel bg-white/95 dark:bg-slate-950/90 border border-slate-200 dark:border-white/15 p-6 space-y-4 shadow-2xl">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
                 <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-500 flex items-center justify-center">
                   <ShieldAlert className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Suspend Client Line</h3>
-                  <p className="text-xs text-slate-500">Temporarily pause service and billing generation</p>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Suspend Client &amp; Stop Monthly Billing
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Stops recurring billing starting from the suspension month
+                  </p>
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSuspendType(SuspensionType.TEMPORARY)}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                    suspendType === SuspensionType.TEMPORARY
+                      ? 'bg-amber-500/15 border-amber-500/50 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-100/60 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-500'
+                  }`}
+                >
+                  <div className="text-xs font-black">Temporary</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">Pause billing &amp; service</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSuspendType(SuspensionType.PERMANENT)}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                    suspendType === SuspensionType.PERMANENT
+                      ? 'bg-rose-500/15 border-rose-500/50 text-rose-700 dark:text-rose-300'
+                      : 'bg-slate-100/60 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-500'
+                  }`}
+                >
+                  <div className="text-xs font-black">Permanent</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">Disconnect &amp; stop billing</div>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Suspension Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={suspendFrom}
+                    onChange={(e) => setSuspendFrom(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                </div>
+
+                {suspendType === SuspensionType.TEMPORARY && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Auto-Reactivate Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={suspendUntil}
+                      min={suspendFrom || undefined}
+                      onChange={(e) => setSuspendUntil(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {suspendType === SuspensionType.PERMANENT && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Confirm Client Name (<span className="text-rose-500">{client.name}</span>) *
+                  </label>
+                  <input
+                    type="text"
+                    value={suspendConfirmationName}
+                    onChange={(e) => setSuspendConfirmationName(e.target.value)}
+                    placeholder={`Type "${client.name}" to confirm`}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-rose-500/35 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-400"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -2389,16 +2894,20 @@ export default function ClientProfileDashboardPage({
                   required
                   value={suspendReason}
                   onChange={(e) => setSuspendReason(e.target.value)}
-                  placeholder="e.g. Non-payment of overdue dues after 3 notices, client relocation request..."
+                  placeholder="e.g. Non-payment of overdue dues after 3 notices, customer traveling or relocation request..."
                   className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-400"
                 />
+              </div>
+
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300">
+                Billing for the selected suspension month and any following suspended months will be stopped cleanly. Suspended months appear as <strong>Suspended</strong> in the Billing Calendar.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsSuspendModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -2410,6 +2919,102 @@ export default function ClientProfileDashboardPage({
                 >
                   {isSubmittingSuspension ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PauseCircle className="w-3.5 h-3.5" />}
                   <span>Confirm Suspension</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ─── Super Admin Reactivate / Lift Suspension Modal ─── */}
+        {isReinstateModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md">
+            <div className="w-full max-w-md rounded-3xl glass-panel bg-white/95 dark:bg-slate-950/90 border border-slate-200 dark:border-white/15 p-6 space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center">
+                  <PlayCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Reactivate Client &amp; Resume Billing
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Lift suspension and restart monthly billing from reactivation month
+                  </p>
+                </div>
+              </div>
+
+              {client.suspension && (
+                <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Suspended Since:</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      {new Date(client.suspension.from).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Reason: {client.suspension.reason}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Reactivation Date *
+                </label>
+                <input
+                  type="date"
+                  value={reinstateDate}
+                  onChange={(e) => setReinstateDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Reactivation Note (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={reinstateNote}
+                  onChange={(e) => setReinstateNote(e.target.value)}
+                  placeholder="e.g. Client returned and requested reconnection..."
+                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-700 dark:text-emerald-300">
+                Monthly billing will restart only from{' '}
+                <strong>
+                  {reinstateDate
+                    ? new Date(`${reinstateDate}T00:00:00`).toLocaleDateString('en-IN', {
+                        month: 'long',
+                        year: 'numeric',
+                      })
+                    : 'this month'}
+                </strong>
+                . Previously suspended months remain marked as <strong>Suspended</strong> and will not be billed.
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsReinstateModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSuspension()}
+                  disabled={isSubmittingSuspension}
+                  className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingSuspension ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
+                  <span>Confirm Reactivation</span>
                 </button>
               </div>
             </div>

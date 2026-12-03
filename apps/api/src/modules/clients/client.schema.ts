@@ -60,12 +60,30 @@ export const UpdateClientSchema = z.object({
   subscriptions: z.array(ClientSubscriptionInputSchema).optional(),
 });
 
-export const SuspendClientSchema = z.object({
-  type: z.nativeEnum(SuspensionType),
-  reason: z.string().trim().min(3, 'Suspension reason is required'),
-  from: z.coerce.date().optional(),
-  until: z.coerce.date().optional(),
-  confirmationName: z.string().trim().optional(),
+export const SuspendClientSchema = z
+  .object({
+    type: z.nativeEnum(SuspensionType),
+    reason: z.string().trim().min(3, 'Suspension reason is required'),
+    from: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    confirmationName: z.string().trim().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.from && data.until) {
+        return data.until.getTime() > data.from.getTime();
+      }
+      return true;
+    },
+    {
+      message: 'Auto-reinstatement date must be after the suspension date',
+      path: ['until'],
+    }
+  );
+
+export const ReinstateClientSchema = z.object({
+  resumedAt: z.coerce.date().optional(),
+  note: z.string().trim().max(500).optional(),
 });
 
 export const AddRemarkSchema = z.object({

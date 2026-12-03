@@ -8,6 +8,10 @@ import { ServiceModel } from '../services/service.model.js';
 import { ProviderModel } from '../providers/provider.model.js';
 import { PlanModel } from '../plans/plan.model.js';
 import { PaymentModel } from '../payments/payment.model.js';
+import { MonthlyDueModel } from '../dues/due.model.js';
+import { ClientModel } from './client.model.js';
+import { billingService } from '../billing/billing.service.js';
+import { runAutoReinstatement } from '../../jobs/reinstate.job.js';
 import { hashPassword } from '../../core/security/password.js';
 import {
   UserRole,
@@ -554,5 +558,190 @@ describe('Client Management & 360 View Integration Tests', () => {
       c1Id,
       c2Id,
     ]);
+  });
+
+  it('should stop billing during suspension, mark passed suspended months as SUSPENDED, record history dates, and resume billing only from reactivation month', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Suspended Cycle Client',
+        address: 'House 21, Garden View',
+        phone: '9899887766',
+        activationDate: '2025-01-01T00:00:00.000Z',
+        billingStartMonth: { year: 2025, month: 1 },
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    expect(createRes.status).toBe(201);
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    // createClient generates dues from Jan 2025 through current month; verify Jan & Feb exist
+    const duesBeforeSusp = await MonthlyDueModel.find({ clientId }).sort({ year: 1, month: 1 });
+    expect(duesBeforeSusp.some((d) => d.year === 2025 && d.month === 1)).toBe(true);
+    expect(duesBeforeSusp.some((d) => d.year === 2025 && d.month === 2)).toBe(true);
+
+    // Suspend effective Feb 5, 2025
+    const suspRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.TEMPORARY,
+        reason: 'Customer traveling abroad',
+        from: '2025-02-05T00:00:00.000Z',
+      });
+    expect(suspRes.status).toBe(200);
+
+    // Feb 2025 untouched unpaid due should be stopped/reversed; only Jan 2025 due remains
+    const duesWhileSusp = await MonthlyDueModel.find({ clientId }).sort({ year: 1, month: 1 });
+    expect(duesWhileSusp.map((d) => `${d.year}-${d.month}`)).toEqual(['2025-1']);
+
+    // Attempting to generate dues through Apr 2025 while suspended should create nothing
+    const suspendedDoc = await ClientModel.findById(clientId);
+    await billingService.ensureDuesUpTo(suspendedDoc!, 2025, 4);
+    const duesAfterAttempt = await MonthlyDueModel.find({ clientId }).sort({ year: 1, month: 1 });
+    expect(duesAfterAttempt.map((d) => `${d.year}-${d.month}`)).toEqual(['2025-1']);
+
+    // Reinstate client effective May 10, 2025 -> should restart billing ONLY from May 2025
+    const reinRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/reinstate`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        resumedAt: '2025-05-10T00:00:00.000Z',
+        note: 'Client returned and requested reconnection',
+      });
+    expect(reinRes.status).toBe(200);
+
+    const reinBody = reinRes.body as {
+      data: {
+        status: string;
+        suspension?: unknown;
+        lastReactivatedAt?: string;
+        suspensionHistory: Array<{
+          type: string;
+          reason: string;
+          from: string;
+          resumedAt?: string;
+          resumptionType?: string;
+          resumedNote?: string;
+          billingPausedFromMonth?: { year: number; month: number };
+          billingResumedFromMonth?: { year: number; month: number };
+        }>;
+      };
+    };
+    expect(reinBody.data.status).toBe(ClientStatus.ACTIVE);
+    expect(reinBody.data.suspension).toBeUndefined();
+    expect(reinBody.data.lastReactivatedAt).toBeTruthy();
+    expect(reinBody.data.suspensionHistory).toHaveLength(1);
+    expect(reinBody.data.suspensionHistory[0]?.resumptionType).toBe('MANUAL');
+    expect(reinBody.data.suspensionHistory[0]?.resumedNote).toBe(
+      'Client returned and requested reconnection'
+    );
+    expect(reinBody.data.suspensionHistory[0]?.billingPausedFromMonth).toEqual({
+      year: 2025,
+      month: 2,
+    });
+    expect(reinBody.data.suspensionHistory[0]?.billingResumedFromMonth).toEqual({
+      year: 2025,
+      month: 5,
+    });
+
+    // Verify Feb, Mar, Apr 2025 were NOT back-billed; billing restarted on May 2025
+    const duesAfterReinstate = await MonthlyDueModel.find({ clientId }).sort({ year: 1, month: 1 });
+    expect(duesAfterReinstate.map((d) => `${d.year}-${d.month}`)).toEqual(['2025-1', '2025-5']);
+
+    // Subsequent billing run in June 2025 bills June only (never back-billing Feb-Apr)
+    const activeDoc = await ClientModel.findById(clientId);
+    await billingService.ensureDuesUpTo(activeDoc!, 2025, 6);
+    const duesAfterJune = await MonthlyDueModel.find({ clientId }).sort({ year: 1, month: 1 });
+    expect(duesAfterJune.map((d) => `${d.year}-${d.month}`)).toEqual([
+      '2025-1',
+      '2025-5',
+      '2025-6',
+    ]);
+
+    // Verify 360 Calendar Grid renders Feb-Apr 2025 as SUSPENDED
+    const viewRes = await request(app)
+      .get(`/api/v1/clients/${clientId}/360?year=2025`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(viewRes.status).toBe(200);
+
+    const viewBody = viewRes.body as {
+      data: {
+        calendarGrid: {
+          months: Array<{
+            month: number;
+            status: string;
+            statusLabel?: string;
+            billedMinor: number;
+            suspensionInfo?: { from: string; resumedAt?: string; reason: string };
+          }>;
+          yearSummary: { suspendedMonthsCount?: number };
+        };
+      };
+    };
+
+    const m1 = viewBody.data.calendarGrid.months.find((m) => m.month === 1);
+    const m2 = viewBody.data.calendarGrid.months.find((m) => m.month === 2);
+    const m3 = viewBody.data.calendarGrid.months.find((m) => m.month === 3);
+    const m4 = viewBody.data.calendarGrid.months.find((m) => m.month === 4);
+    const m5 = viewBody.data.calendarGrid.months.find((m) => m.month === 5);
+
+    expect(m1?.status).toBe('UNPAID');
+    expect(m2?.status).toBe('SUSPENDED');
+    expect(m2?.statusLabel).toBe('Suspended');
+    expect(m2?.billedMinor).toBe(0);
+    expect(m2?.suspensionInfo?.reason).toBe('Customer traveling abroad');
+    expect(m3?.status).toBe('SUSPENDED');
+    expect(m4?.status).toBe('SUSPENDED');
+    expect(m5?.status).toBe('UNPAID');
+    expect(viewBody.data.calendarGrid.yearSummary.suspendedMonthsCount).toBe(3);
+  });
+
+  it('should auto-reinstate expired temporary suspensions via runAutoReinstatement and preserve history', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Auto Resume Client',
+        address: 'Plot 5, Lake Road',
+        phone: '9877112233',
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    expect(createRes.status).toBe(201);
+    const clientId = (createRes.body as { data: { _id: string } }).data._id;
+
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const oneDayAgo = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+
+    const suspRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.TEMPORARY,
+        reason: 'Short scheduled pause',
+        from: twoDaysAgo.toISOString(),
+        until: oneDayAgo.toISOString(),
+      });
+    expect(suspRes.status).toBe(200);
+
+    const result = await runAutoReinstatement();
+    expect(result.reinstatedCount).toBeGreaterThanOrEqual(1);
+
+    const updated = await ClientModel.findById(clientId);
+    expect(updated?.status).toBe(ClientStatus.ACTIVE);
+    expect(updated?.suspension).toBeUndefined();
+    expect(updated?.lastReactivatedAt).toBeTruthy();
+    expect(updated?.suspensionHistory).toHaveLength(1);
+    expect(updated?.suspensionHistory[0]?.resumptionType).toBe('AUTOMATIC');
+    expect(updated?.suspensionHistory[0]?.resumedAt).toBeTruthy();
+
+    // Current month's due should be resumed after automatic reactivation
+    const now = new Date();
+    const currentDue = await MonthlyDueModel.findOne({
+      clientId,
+      year: now.getFullYear(),
+      month: now.getMonth() + 1,
+    });
+    expect(currentDue).toBeTruthy();
   });
 });

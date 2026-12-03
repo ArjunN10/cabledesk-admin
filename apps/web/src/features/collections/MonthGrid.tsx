@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { formatMinor } from '@/components/Money';
-import { CheckCircle2, AlertCircle, MinusCircle, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, AlertCircle, MinusCircle, ShieldCheck, PauseCircle } from 'lucide-react';
 
 export interface MonthGridItem {
   month: number;
@@ -12,6 +12,7 @@ export interface MonthGridItem {
     | 'PARTIAL'
     | 'UNPAID'
     | 'WAIVED'
+    | 'SUSPENDED'
     | 'UPCOMING'
     | 'FUTURE'
     | 'NOT_ACTIVE'
@@ -62,6 +63,12 @@ export function MonthGrid({ year, months, selectedMonth, onSelectMonth }: MonthG
           label: 'Waived',
           bg: 'bg-violet-500/10 border-violet-500/30 text-violet-600 dark:text-violet-400',
         };
+      case 'SUSPENDED':
+        return {
+          icon: <PauseCircle className="w-3.5 h-3.5 text-amber-500" />,
+          label: 'Suspended',
+          bg: 'bg-amber-500/10 border-dashed border-amber-500/40 text-amber-600 dark:text-amber-400',
+        };
       case 'NOT_ACTIVE':
         return {
           icon: <MinusCircle className="w-3.5 h-3.5 text-slate-400 opacity-60" />,
@@ -100,6 +107,9 @@ export function MonthGrid({ year, months, selectedMonth, onSelectMonth }: MonthG
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-amber-500"></span> Partial
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-amber-400 border border-amber-500"></span> Suspended
           </span>
         </div>
       </div>

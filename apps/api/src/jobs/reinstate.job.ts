@@ -1,13 +1,16 @@
 import cron from 'node-cron';
 import { ClientModel } from '../modules/clients/client.model.js';
-import { notificationService } from '../modules/notifications/notification.service.js';
-import { createAuditLog } from '../modules/audit/audit.service.js';
+import { clientService } from '../modules/clients/client.service.js';
 import { logger } from '../config/logger.js';
-import { ClientStatus, UserRole } from '@cabledesk/shared';
+import { ClientStatus } from '@cabledesk/shared';
 import { Types } from 'mongoose';
+
+const SYSTEM_ACTOR_ID = new Types.ObjectId('000000000000000000000000');
 
 /**
  * Automatically checks and reinstates clients whose temporary suspension period has elapsed.
+ * Uses `clientService.reinstateClient` so suspensionHistory, billing restart, remarks,
+ * audit logs, and notifications are updated atomically in one consistent code path.
  */
 export async function runAutoReinstatement(): Promise<{ reinstatedCount: number }> {
   const now = new Date();
@@ -21,48 +24,29 @@ export async function runAutoReinstatement(): Promise<{ reinstatedCount: number 
   let reinstatedCount = 0;
 
   for (const client of suspendedClients) {
-    const priorUntil = client.suspension?.until ? client.suspension.until.toISOString().slice(0, 10) : 'scheduled date';
+    const priorUntil = client.suspension?.until
+      ? client.suspension.until.toISOString().slice(0, 10)
+      : 'scheduled date';
 
-    await ClientModel.updateOne(
-      { _id: client._id },
-      {
-        $set: { status: ClientStatus.ACTIVE },
-        $unset: { suspension: 1 },
-        $push: {
-          remarks: {
-            text: `Automatically reinstated: temporary suspension ended on ${priorUntil}.`,
-            createdBy: new Types.ObjectId('000000000000000000000000'),
-            createdAt: now,
-          },
+    try {
+      await clientService.reinstateClient(
+        client._id.toString(),
+        SYSTEM_ACTOR_ID,
+        undefined,
+        {
+          resumedAt: now,
+          note: `Temporary suspension scheduled end date (${priorUntil}) reached.`,
         },
-      }
-    );
-
-    await createAuditLog({
-      actorId: new Types.ObjectId('000000000000000000000000'),
-      action: 'CLIENT_REINSTATED_AUTOMATIC',
-      entity: 'Client',
-      entityId: client._id.toString(),
-      after: {
-        clientCode: client.clientCode,
-        name: client.name,
-        priorStatus: ClientStatus.SUSPENDED_TEMPORARY,
-      },
-    });
-
-    // Notify admins of reinstatement
-    await notificationService.createNotification({
-      recipientRole: UserRole.ADMIN,
-      title: `Client Reinstated: ${client.name}`,
-      message: `${client.name} (${client.clientCode}) has been automatically reinstated following the end of their temporary suspension period.`,
-      type: 'REINSTATEMENT',
-      metadata: {
+        { isAutomatic: true }
+      );
+      reinstatedCount += 1;
+    } catch (err) {
+      logger.error({
+        err,
         clientId: client._id,
-        clientCode: client.clientCode,
-      },
-    });
-
-    reinstatedCount += 1;
+        msg: 'Failed to auto-reinstate client',
+      });
+    }
   }
 
   return { reinstatedCount };
