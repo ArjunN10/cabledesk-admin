@@ -1236,7 +1236,7 @@ export default function ClientsPage() {
                       )}
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Account Status</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Collection Mode</th>
-                      <th className="py-3 px-2 md:px-3 text-center font-bold whitespace-nowrap sticky right-0 z-20 sticky-glass-col">
+                      <th className="py-3 px-2 md:px-3 text-center font-bold whitespace-nowrap max-md:sticky max-md:right-0 max-md:z-20 sticky-glass-col">
                         Actions
                       </th>
                     </tr>
@@ -1485,8 +1485,8 @@ export default function ClientsPage() {
                             )}
                           </td>
 
-                          {/* Sticky Right Actions Column */}
-                          <td className="py-3 px-1.5 md:px-2.5 text-center whitespace-nowrap sticky right-0 z-10 sticky-glass-col">
+                          {/* Actions Column (sticky 3-dot on mobile < md, transparent inline column on md+) */}
+                          <td className="py-3 px-1.5 md:px-2 text-center whitespace-nowrap max-md:sticky max-md:right-0 max-md:z-10 sticky-glass-col">
                             {/* Mobile (< md): Single compact 3-dot trigger opening all client actions */}
                             <div className="flex md:hidden items-center justify-center">
                               <button
