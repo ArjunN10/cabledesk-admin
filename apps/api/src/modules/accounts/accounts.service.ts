@@ -208,7 +208,12 @@ export class AccountsService {
     let totalCollectedMinor = 0;
 
     for (const p of payments) {
-      const dateStr = p.collectedAt.toISOString().slice(0, 10);
+      const dateStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(p.collectedAt);
       let dayEntry = daysMap.get(dateStr);
 
       if (!dayEntry) {

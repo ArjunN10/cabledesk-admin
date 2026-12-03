@@ -9,6 +9,7 @@ const router: Router = Router();
 router.use(requireAuth);
 router.use(requirePermission(PERM_REPORTS_VIEW));
 
+router.get('/intelligence', (req, res, next) => revenueController.getIntelligence(req, res, next));
 router.get('/summary', (req, res, next) => revenueController.getSummary(req, res, next));
 router.get('/by-service', (req, res, next) => revenueController.getByService(req, res, next));
 router.get('/by-area', (req, res, next) => revenueController.getByArea(req, res, next));

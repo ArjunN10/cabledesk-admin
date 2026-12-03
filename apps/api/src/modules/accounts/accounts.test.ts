@@ -17,6 +17,7 @@ import {
   UserRole,
   UserStatus,
   ClientStatus,
+  SuspensionType,
   ServiceType,
   PaymentMethod,
   MonthlyDueStatus,
@@ -31,6 +32,7 @@ import type {
   RevenueSummary,
   ServiceRevenueBreakdown,
   MonthTrendItem,
+  FinancialIntelligenceReport,
 } from '../revenue/revenue.types.js';
 import type { AgeingReport, OverdueClientItem } from '../dues/dues.types.js';
 
@@ -326,6 +328,122 @@ describe('Phase 7: Accounts, Revenue, Dues & Reporting Integration Tests', () =>
       const body = asResponse<MonthTrendItem[]>(res);
       expect(body.success).toBe(true);
       expect(body.data.length).toBe(12);
+    });
+
+    it('returns full financial intelligence audit across MONTHLY, DAILY, and YEARLY scopes with previous period cross-match', async () => {
+      const now = new Date();
+      const istParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(now);
+      const [yearStr, monthStr] = istParts.split('-');
+      const currentYear = Number(yearStr);
+      const currentMonth = Number(monthStr);
+
+      // Add a previous-month due + a waived amount + a temporarily suspended client to test P&L leakage & YoY
+      const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
+      const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
+
+      await MonthlyDueModel.create({
+        clientId: new Types.ObjectId(clientId),
+        year: prevYear,
+        month: prevMonth,
+        billedAmountMinor: 30000,
+        paidAmountMinor: 25000,
+        waivedAmountMinor: 5000,
+        status: MonthlyDueStatus.PAID,
+        dueDate: new Date(prevYear, prevMonth - 1, 10),
+        planSnapshot: [],
+      });
+
+      await ClientModel.create({
+        clientCode: 'CL-000102',
+        name: 'Suspended User',
+        phone: '+919811111111',
+        address: 'Block B',
+        status: ClientStatus.SUSPENDED_TEMPORARY,
+        activationDate: new Date(),
+        billingStartMonth: { year: currentYear, month: currentMonth },
+        suspension: {
+          type: SuspensionType.TEMPORARY,
+          reason: 'Out of station',
+          from: new Date(),
+          until: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+          by: new Types.ObjectId(adminId),
+          suspendedAt: new Date(),
+        },
+        subscriptions: [],
+        monthlyAmountMinor: 35000,
+        outstandingBalanceMinor: 0,
+        walletBalanceMinor: 0,
+      });
+
+      // 1. MONTHLY intelligence audit
+      const monthlyRes = await request(app)
+        .get(`/api/v1/revenue/intelligence?periodType=MONTHLY&year=${currentYear}&month=${currentMonth}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(monthlyRes.status).toBe(200);
+      const monthlyBody = asResponse<FinancialIntelligenceReport>(monthlyRes);
+      expect(monthlyBody.success).toBe(true);
+      const intel = monthlyBody.data;
+
+      expect(intel.periodType).toBe('MONTHLY');
+      expect(intel.currentPeriod.billedMinor).toBe(45000);
+      expect(intel.currentPeriod.collectedMinor).toBe(20000);
+      expect(intel.currentPeriod.receiptsCount).toBe(1);
+      expect(intel.previousPeriod.billedMinor).toBe(30000);
+      expect(intel.deltas.billedDeltaMinor).toBe(15000);
+
+      // Portfolio breakdown
+      expect(intel.clientPortfolio.totalClients).toBe(2);
+      expect(intel.clientPortfolio.activeClients).toBe(1);
+      expect(intel.clientPortfolio.suspendedTempClients).toBe(1);
+      expect(intel.clientPortfolio.suspendedScheduledAutoCount).toBe(1);
+      expect(intel.clientPortfolio.walletClientsCount).toBe(1);
+      expect(intel.clientPortfolio.totalPortfolioWalletMinor).toBe(10000);
+
+      // P&L audit metrics
+      expect(intel.profitLoss.suspensionPausedMonthlyMinor).toBe(35000);
+      expect(intel.profitLoss.walletAdvanceFloatMinor).toBe(10000);
+
+      // Provider, Agent, Payment Method, Service & YoY cross-match
+      expect(intel.serviceBreakdown.length).toBeGreaterThanOrEqual(1);
+      expect(intel.providerBreakdown.length).toBeGreaterThanOrEqual(1);
+      expect(intel.agentBreakdown.length).toBeGreaterThanOrEqual(1);
+      const cashMethod = intel.paymentMethods.find((m) => m.method === PaymentMethod.CASH);
+      expect(cashMethod?.currentMinor).toBe(20000);
+      expect(intel.monthlyCrossMatch.length).toBe(12);
+
+      // 2. DAILY intelligence audit
+      const dailyRes = await request(app)
+        .get(`/api/v1/revenue/intelligence?periodType=DAILY&date=${istParts}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(dailyRes.status).toBe(200);
+      const dailyBody = asResponse<FinancialIntelligenceReport>(dailyRes);
+      expect(dailyBody.data.periodType).toBe('DAILY');
+      expect(dailyBody.data.currentPeriod.collectedMinor).toBe(20000);
+
+      // 3. YEARLY intelligence audit
+      const yearlyRes = await request(app)
+        .get(`/api/v1/revenue/intelligence?periodType=YEARLY&year=${currentYear}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(yearlyRes.status).toBe(200);
+      const yearlyBody = asResponse<FinancialIntelligenceReport>(yearlyRes);
+      expect(yearlyBody.data.periodType).toBe('YEARLY');
+      expect(yearlyBody.data.currentPeriod.collectedMinor).toBe(20000);
+    });
+
+    it('rejects revenue intelligence access for unauthorized agents', async () => {
+      const res = await request(app)
+        .get('/api/v1/revenue/intelligence?periodType=MONTHLY')
+        .set('Authorization', `Bearer ${agentToken}`);
+
+      expect(res.status).toBe(403);
     });
   });
 
