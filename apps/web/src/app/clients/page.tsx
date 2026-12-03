@@ -1236,7 +1236,7 @@ export default function ClientsPage() {
                       )}
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Account Status</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Collection Mode</th>
-                      <th className="py-3 px-2 md:px-3 text-center font-bold whitespace-nowrap sticky right-0 z-20 bg-white/95 dark:bg-[#0B1221]/95 backdrop-blur-md border-l border-slate-200/80 dark:border-white/10 shadow-[-6px_0_12px_-8px_rgba(15,23,42,0.18)] dark:shadow-[-8px_0_16px_-8px_rgba(0,0,0,0.6)]">
+                      <th className="py-3 px-2 md:px-3 text-center font-bold whitespace-nowrap sticky right-0 z-20 sticky-glass-col">
                         Actions
                       </th>
                     </tr>
@@ -1486,7 +1486,7 @@ export default function ClientsPage() {
                           </td>
 
                           {/* Sticky Right Actions Column */}
-                          <td className="py-3 px-1.5 md:px-2.5 text-center whitespace-nowrap sticky right-0 z-10 bg-white/95 dark:bg-[#0B1221]/95 group-hover/row:bg-slate-100/95 dark:group-hover/row:bg-[#131D33]/95 backdrop-blur-md border-l border-slate-200/80 dark:border-white/10 shadow-[-6px_0_12px_-8px_rgba(15,23,42,0.18)] dark:shadow-[-8px_0_16px_-8px_rgba(0,0,0,0.6)]">
+                          <td className="py-3 px-1.5 md:px-2.5 text-center whitespace-nowrap sticky right-0 z-10 sticky-glass-col">
                             {/* Mobile (< md): Single compact 3-dot trigger opening all client actions */}
                             <div className="flex md:hidden items-center justify-center">
                               <button
@@ -1500,11 +1500,11 @@ export default function ClientsPage() {
                                   })
                                 }
                                 aria-label={`Open actions for ${client.name}`}
-                                className={`w-8 h-8 rounded-xl border inline-flex items-center justify-center transition cursor-pointer ${
+                                className={`relative w-8 h-8 rounded-full inline-flex items-center justify-center transition cursor-pointer ${
                                   user?.role === UserRole.COLLECTION_AGENT &&
                                   client.collectionEditUnlock?.isUnlocked
-                                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400 animate-pulse'
-                                    : 'border-slate-200/90 dark:border-white/15 bg-slate-100/80 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-cyan-500/40 hover:text-cyan-500'
+                                    ? 'border border-amber-400/50 bg-amber-500/20 text-amber-500 dark:text-amber-300 animate-pulse'
+                                    : 'glass-pill text-slate-600 dark:text-slate-200 hover:text-cyan-500 dark:hover:text-cyan-300'
                                 }`}
                               >
                                 <MoreVertical className="w-4 h-4" />
@@ -1693,7 +1693,7 @@ export default function ClientsPage() {
             onClick={() => setMobileActionTarget(null)}
           >
             <div
-              className="w-full max-w-md rounded-t-3xl glass-panel bg-white/95 dark:bg-slate-950/95 border-t border-x border-slate-200 dark:border-white/15 p-5 pb-7 space-y-3 shadow-2xl animate-in slide-in-from-bottom-6 duration-200"
+              className="w-full max-w-md rounded-t-3xl glass-sheet p-5 pb-7 space-y-3 shadow-2xl animate-in slide-in-from-bottom-6 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Sheet Drag Handle & Client Context */}
