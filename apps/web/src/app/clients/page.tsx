@@ -195,13 +195,33 @@ export default function ClientsPage() {
   const [deletingClient, setDeletingClient] = useState<CollectionClient | null>(null);
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
 
-  // Mobile 3-dot Action Sheet state (prevents overflow-x clipping inside table scroll)
+  // Mobile 3-dot Tooltip Popover state (anchored to clicked button, outside overflow-x scroll)
   const [mobileActionTarget, setMobileActionTarget] = useState<{
     client: CollectionClient;
     whatsappUrl: string;
     hasDue: boolean;
     provName: string;
+    top?: number;
+    bottom?: number;
+    right: number;
+    openAbove: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    if (!mobileActionTarget) return;
+    const close = () => setMobileActionTarget(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileActionTarget]);
 
   // System Settings state for custom dynamic WhatsApp templates & branding
   const [settings, setSettings] = useState<{
@@ -1487,22 +1507,38 @@ export default function ClientsPage() {
 
                           {/* Actions Column (sticky 3-dot on mobile < md, transparent inline column on md+) */}
                           <td className="py-3 px-1.5 md:px-2 text-center whitespace-nowrap max-md:sticky max-md:right-0 max-md:z-10 sticky-glass-col">
-                            {/* Mobile (< md): Single compact 3-dot trigger opening all client actions */}
+                            {/* Mobile (< md): Single compact 3-dot trigger opening tooltip-style actions popover */}
                             <div className="flex md:hidden items-center justify-center">
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={(e) => {
+                                  if (mobileActionTarget?.client._id === client._id) {
+                                    setMobileActionTarget(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const viewportH = window.innerHeight;
+                                  const viewportW = window.innerWidth;
+                                  const openAbove = viewportH - rect.bottom < 230 && rect.top > 230;
+                                  const right = Math.max(12, viewportW - rect.right);
                                   setMobileActionTarget({
                                     client,
                                     whatsappUrl,
                                     hasDue,
                                     provName: provName || 'Subscription',
-                                  })
-                                }
+                                    top: openAbove ? undefined : rect.bottom + 8,
+                                    bottom: openAbove ? viewportH - rect.top + 8 : undefined,
+                                    right,
+                                    openAbove,
+                                  });
+                                }}
                                 aria-label={`Open actions for ${client.name}`}
+                                aria-expanded={mobileActionTarget?.client._id === client._id}
                                 className={`relative w-8 h-8 rounded-full inline-flex items-center justify-center transition cursor-pointer ${
-                                  user?.role === UserRole.COLLECTION_AGENT &&
-                                  client.collectionEditUnlock?.isUnlocked
+                                  mobileActionTarget?.client._id === client._id
+                                    ? 'border border-cyan-400/60 bg-cyan-500/20 text-cyan-400'
+                                    : user?.role === UserRole.COLLECTION_AGENT &&
+                                      client.collectionEditUnlock?.isUnlocked
                                     ? 'border border-amber-400/50 bg-amber-500/20 text-amber-500 dark:text-amber-300 animate-pulse'
                                     : 'glass-pill text-slate-600 dark:text-slate-200 hover:text-cyan-500 dark:hover:text-cyan-300'
                                 }`}
@@ -1686,185 +1722,176 @@ export default function ClientsPage() {
           onSuccess={() => void fetchClients()}
         />
 
-        {/* ─── Mobile 3-Dot Client Action Sheet ─── */}
+        {/* ─── Mobile 3-Dot Anchored Tooltip Action Menu ─── */}
         {mobileActionTarget && (
-          <div
-            className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-slate-950/65 backdrop-blur-sm animate-in fade-in duration-150"
-            onClick={() => setMobileActionTarget(null)}
-          >
+          <>
             <div
-              className="w-full max-w-md rounded-t-3xl glass-sheet p-5 pb-7 space-y-3 shadow-2xl animate-in slide-in-from-bottom-6 duration-200"
-              onClick={(e) => e.stopPropagation()}
+              className="fixed inset-0 z-40 md:hidden"
+              onClick={() => setMobileActionTarget(null)}
+            />
+            <div
+              role="menu"
+              style={{
+                top: mobileActionTarget.top,
+                bottom: mobileActionTarget.bottom,
+                right: mobileActionTarget.right,
+              }}
+              className="fixed z-50 md:hidden w-56 rounded-2xl glass-sheet border border-slate-200/80 dark:border-white/15 p-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
             >
-              {/* Sheet Drag Handle & Client Context */}
-              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/20 mx-auto -mt-1 mb-2" />
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/10">
+              {/* Caret Pointer */}
+              <div
+                className={`absolute right-3 w-2.5 h-2.5 rotate-45 glass-sheet border-slate-200/80 dark:border-white/15 ${
+                  mobileActionTarget.openAbove
+                    ? '-bottom-1.5 border-r border-b border-t-0 border-l-0'
+                    : '-top-1.5 border-l border-t border-r-0 border-b-0'
+                }`}
+              />
+
+              {/* Compact Client Context Header */}
+              <div className="px-2.5 py-1.5 mb-1 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                      {mobileActionTarget.client.name}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 font-mono text-[10px] font-bold shrink-0">
-                      {mobileActionTarget.client.clientCode}
-                    </span>
+                  <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                    {mobileActionTarget.client.name}
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                    {mobileActionTarget.provName} •{' '}
-                    {mobileActionTarget.hasDue ? (
-                      <span className="font-bold text-rose-500">
-                        Due {formatMinor(mobileActionTarget.client.outstandingBalanceMinor)}
-                      </span>
-                    ) : (
-                      <span className="font-bold text-emerald-500">All Settled</span>
-                    )}
-                  </p>
+                  <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">
+                    {mobileActionTarget.client.clientCode}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileActionTarget(null)}
-                  aria-label="Close actions menu"
-                  className="p-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 cursor-pointer"
+                <span
+                  className={`text-[10px] font-bold shrink-0 ${
+                    mobileActionTarget.hasDue ? 'text-rose-500' : 'text-emerald-500'
+                  }`}
                 >
-                  <X className="w-4 h-4" />
-                </button>
+                  {mobileActionTarget.hasDue
+                    ? formatMinor(mobileActionTarget.client.outstandingBalanceMinor)
+                    : 'Settled'}
+                </span>
               </div>
 
-              {/* Role-Aware Client Actions */}
-              <div className="space-y-2 text-xs">
+              {/* Compact Tooltip Menu Items */}
+              <div className="space-y-0.5 text-xs">
                 {user?.role === UserRole.COLLECTION_AGENT ? (
                   <>
-                    {/* Collection Agent: Collect / Edit / Pending / Collected */}
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         const target = mobileActionTarget.client;
                         setMobileActionTarget(null);
                         setSelectedClient(target);
                         setIsModalOpen(true);
                       }}
-                      className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border font-bold transition cursor-pointer ${
+                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold transition cursor-pointer text-left ${
                         mobileActionTarget.client.collectionEditUnlock?.isUnlocked
-                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20'
+                          ? 'text-amber-500 hover:bg-amber-500/15'
                           : mobileActionTarget.client.collectionEditUnlock?.requestedAt &&
                             !mobileActionTarget.client.collectionEditUnlock?.isUnlocked
-                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                          ? 'text-amber-500 hover:bg-amber-500/15'
                           : mobileActionTarget.client.collectionEditUnlock?.paymentId ||
                             (mobileActionTarget.client.outstandingBalanceMinor ?? 0) === 0
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                          : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
+                          ? 'text-emerald-500 hover:bg-emerald-500/15'
+                          : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2.5">
-                        {mobileActionTarget.client.collectionEditUnlock?.isUnlocked ? (
-                          <Unlock className="w-4 h-4" />
-                        ) : mobileActionTarget.client.collectionEditUnlock?.requestedAt &&
-                          !mobileActionTarget.client.collectionEditUnlock?.isUnlocked ? (
-                          <Clock className="w-4 h-4" />
-                        ) : mobileActionTarget.client.collectionEditUnlock?.paymentId ||
-                          (mobileActionTarget.client.outstandingBalanceMinor ?? 0) === 0 ? (
-                          <Check className="w-4 h-4" />
-                        ) : (
-                          <CreditCard className="w-4 h-4" />
-                        )}
-                        <span>
-                          {mobileActionTarget.client.collectionEditUnlock?.isUnlocked
-                            ? 'Edit Unlocked Collection'
-                            : mobileActionTarget.client.collectionEditUnlock?.requestedAt &&
-                              !mobileActionTarget.client.collectionEditUnlock?.isUnlocked
-                            ? 'Pending Edit Approval'
-                            : mobileActionTarget.client.collectionEditUnlock?.paymentId ||
-                              (mobileActionTarget.client.outstandingBalanceMinor ?? 0) === 0
-                            ? 'Collected (View / Request Edit)'
-                            : `Collect Payment (${formatMinor(mobileActionTarget.client.outstandingBalanceMinor)})`}
-                        </span>
+                      {mobileActionTarget.client.collectionEditUnlock?.isUnlocked ? (
+                        <Unlock className="w-3.5 h-3.5 shrink-0" />
+                      ) : mobileActionTarget.client.collectionEditUnlock?.requestedAt &&
+                        !mobileActionTarget.client.collectionEditUnlock?.isUnlocked ? (
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                      ) : mobileActionTarget.client.collectionEditUnlock?.paymentId ||
+                        (mobileActionTarget.client.outstandingBalanceMinor ?? 0) === 0 ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {mobileActionTarget.client.collectionEditUnlock?.isUnlocked
+                          ? 'Edit Collection'
+                          : mobileActionTarget.client.collectionEditUnlock?.requestedAt &&
+                            !mobileActionTarget.client.collectionEditUnlock?.isUnlocked
+                          ? 'Pending Approval'
+                          : mobileActionTarget.client.collectionEditUnlock?.paymentId ||
+                            (mobileActionTarget.client.outstandingBalanceMinor ?? 0) === 0
+                          ? 'Collected'
+                          : 'Collect Payment'}
                       </span>
                     </button>
 
-                    {/* Collection Agent: View Dashboard */}
                     <Link
                       href={`/clients/${mobileActionTarget.client._id}`}
+                      role="menuitem"
                       onClick={() => setMobileActionTarget(null)}
-                      className="w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border border-cyan-500/25 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-bold transition"
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/15 transition"
                     >
-                      <Eye className="w-4 h-4" />
-                      <span>View Client 360° Dashboard</span>
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span>View Dashboard</span>
                     </Link>
                   </>
                 ) : (
                   <>
-                    {/* Admin / Super Admin: 1. View 360 Profile */}
                     <Link
                       href={`/clients/${mobileActionTarget.client._id}`}
+                      role="menuitem"
                       onClick={() => setMobileActionTarget(null)}
-                      className="w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border border-cyan-500/25 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-bold transition"
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/15 transition"
                     >
-                      <Eye className="w-4 h-4" />
-                      <span>View Client 360° Profile &amp; Ledger</span>
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span>View 360° Profile</span>
                     </Link>
 
-                    {/* 2. Edit Profile */}
                     <Link
                       href={`/clients/${mobileActionTarget.client._id}/edit`}
+                      role="menuitem"
                       onClick={() => setMobileActionTarget(null)}
-                      className="w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-bold transition"
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/15 transition"
                     >
-                      <Pencil className="w-4 h-4" />
-                      <span>Edit Client Profile &amp; Hardware</span>
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit Client</span>
                     </Link>
 
-                    {/* 3. WhatsApp Reminder (Super Admin Only) */}
                     {isSuperAdmin &&
                       (mobileActionTarget.hasDue ? (
                         <a
                           href={mobileActionTarget.whatsappUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          role="menuitem"
                           onClick={() => setMobileActionTarget(null)}
-                          className="w-full flex items-center justify-between px-4 py-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold transition"
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 transition"
                         >
-                          <span className="inline-flex items-center gap-2.5">
-                            <WhatsAppIcon className="w-4 h-4" />
-                            <span>Send WhatsApp Payment Reminder</span>
-                          </span>
-                          <span className="text-[11px] font-black">
-                            {formatMinor(mobileActionTarget.client.outstandingBalanceMinor)}
-                          </span>
+                          <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>WhatsApp Reminder</span>
                         </a>
                       ) : (
-                        <div className="w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100/60 dark:bg-white/[0.03] text-slate-400 font-semibold opacity-60">
-                          <WhatsAppIcon className="w-4 h-4" />
-                          <span>WhatsApp Reminder (Account Settled)</span>
+                        <div className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-medium text-slate-400 opacity-50">
+                          <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>No Overdue Dues</span>
                         </div>
                       ))}
 
-                    {/* 4. Archive / Delete Account */}
                     <button
                       type="button"
+                      role="menuitem"
                       disabled={mobileActionTarget.hasDue}
                       onClick={() => {
                         const target = mobileActionTarget.client;
                         setMobileActionTarget(null);
                         handleOpenDelete(target);
                       }}
-                      className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border font-bold transition ${
+                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-semibold transition text-left ${
                         mobileActionTarget.hasDue
-                          ? 'border-slate-200 dark:border-white/10 bg-slate-100/60 dark:bg-white/[0.03] text-slate-400 opacity-50 cursor-not-allowed'
-                          : 'border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400 cursor-pointer'
+                          ? 'text-slate-400 opacity-45 cursor-not-allowed'
+                          : 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 cursor-pointer'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2.5">
-                        <Trash2 className="w-4 h-4" />
-                        <span>Archive Client Account</span>
-                      </span>
-                      {mobileActionTarget.hasDue && (
-                        <span className="text-[10px] font-semibold">Pending dues</span>
-                      )}
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Archive Client</span>
                     </button>
                   </>
                 )}
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* ─── Delete / Archive Client Modal ─── */}
