@@ -73,6 +73,45 @@ const isClientSuspended = (status: ClientStatus | string) =>
   status === (ClientStatus.SUSPENDED_PERMANENT as string) ||
   status === 'SUSPENDED';
 
+function formatDayDateTime(dateInput: string | Date): string {
+  return new Date(dateInput).toLocaleString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatDayDate(dateInput: string | Date): string {
+  return new Date(dateInput).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatPausedDuration(fromInput: string | Date, toInput?: string | Date): string {
+  const start = new Date(fromInput).getTime();
+  const end = toInput ? new Date(toInput).getTime() : Date.now();
+  const diffMs = Math.max(0, end - start);
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (days === 0) {
+    const hours = Math.floor(diffMs / (1000 * 60 * 60));
+    return hours > 0 ? `${hours} hr${hours === 1 ? '' : 's'}` : 'Same day';
+  }
+  if (days < 30) {
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
+  const months = Math.floor(days / 30);
+  const remDays = days % 30;
+  return remDays > 0
+    ? `${months} mo ${remDays} d`
+    : `${months} month${months === 1 ? '' : 's'}`;
+}
+
 interface Client360Data {
   client: {
     _id: string;
@@ -296,12 +335,10 @@ export default function ClientProfileDashboardPage({
   // Super Admin Suspension & Reactivation Modal state
   const [isSuspendModalOpen, setIsSuspendModalOpen] = useState(false);
   const [suspendType, setSuspendType] = useState<SuspensionType>(SuspensionType.TEMPORARY);
-  const [suspendFrom, setSuspendFrom] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [suspendUntil, setSuspendUntil] = useState<string>('');
   const [suspendConfirmationName, setSuspendConfirmationName] = useState('');
   const [suspendReason, setSuspendReason] = useState('');
   const [isReinstateModalOpen, setIsReinstateModalOpen] = useState(false);
-  const [reinstateDate, setReinstateDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [reinstateNote, setReinstateNote] = useState('');
   const [isSubmittingSuspension, setIsSubmittingSuspension] = useState(false);
 
@@ -437,7 +474,6 @@ export default function ClientProfileDashboardPage({
         const res = await apiClient(`/api/v1/clients/${clientId}/reinstate`, {
           method: 'POST',
           body: JSON.stringify({
-            resumedAt: reinstateDate || undefined,
             note: reinstateNote.trim() || undefined,
           }),
         });
@@ -461,13 +497,12 @@ export default function ClientProfileDashboardPage({
           setIsSubmittingSuspension(false);
           return;
         }
-        if (
-          suspendType === SuspensionType.TEMPORARY &&
-          suspendUntil &&
-          suspendFrom &&
-          new Date(suspendUntil) <= new Date(suspendFrom)
-        ) {
-          toast.error('Auto-reactivation date must be after the suspension date');
+        const untilIso =
+          suspendType === SuspensionType.TEMPORARY && suspendUntil
+            ? new Date(`${suspendUntil}T23:59:59`).toISOString()
+            : undefined;
+        if (untilIso && new Date(untilIso).getTime() <= Date.now()) {
+          toast.error('Scheduled auto-reactivation date must be after today');
           setIsSubmittingSuspension(false);
           return;
         }
@@ -477,11 +512,7 @@ export default function ClientProfileDashboardPage({
           body: JSON.stringify({
             type: suspendType,
             reason: suspendReason.trim(),
-            from: suspendFrom || undefined,
-            until:
-              suspendType === SuspensionType.TEMPORARY && suspendUntil
-                ? suspendUntil
-                : undefined,
+            until: untilIso,
             confirmationName:
               suspendType === SuspensionType.PERMANENT
                 ? suspendConfirmationName.trim()
@@ -963,12 +994,10 @@ export default function ClientProfileDashboardPage({
                 type="button"
                 onClick={() => {
                   if (isClientSuspended(client.status)) {
-                    setReinstateDate(new Date().toISOString().slice(0, 10));
                     setReinstateNote('');
                     setIsReinstateModalOpen(true);
                   } else {
                     setSuspendType(SuspensionType.TEMPORARY);
-                    setSuspendFrom(new Date().toISOString().slice(0, 10));
                     setSuspendUntil('');
                     setSuspendConfirmationName('');
                     setSuspendReason('');
@@ -1013,12 +1042,7 @@ export default function ClientProfileDashboardPage({
                       : 'Temporary Suspension — Monthly Billing Paused'}
                   </span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                    Since{' '}
-                    {new Date(client.suspension.from).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
+                    Since {formatDayDateTime(client.suspension.from)}
                   </span>
                   {client.suspension.until && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
@@ -1044,7 +1068,6 @@ export default function ClientProfileDashboardPage({
               <button
                 type="button"
                 onClick={() => {
-                  setReinstateDate(new Date().toISOString().slice(0, 10));
                   setReinstateNote('');
                   setIsReinstateModalOpen(true);
                 }}
@@ -1175,6 +1198,13 @@ export default function ClientProfileDashboardPage({
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>Client Info</span>
+              {isClientSuspended(client.status) ? (
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              ) : (client.suspensionHistory?.length ?? 0) > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-500/20 text-amber-500 dark:text-amber-300">
+                  {client.suspensionHistory?.length}
+                </span>
+              ) : null}
             </button>
 
             <button
@@ -2466,6 +2496,43 @@ export default function ClientProfileDashboardPage({
                   </div>
                 ) : (
                   <div className="space-y-3">
+                    {/* Summary KPI Row */}
+                    {(() => {
+                      const latest = client.suspensionHistory[client.suspensionHistory.length - 1];
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                            <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                              Total Suspension Events
+                            </span>
+                            <span className="text-sm font-black text-slate-900 dark:text-white mt-0.5 block">
+                              {client.suspensionHistory?.length || 0}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20">
+                            <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 block">
+                              Last Suspended (Day &amp; Date)
+                            </span>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white mt-0.5 block">
+                              {latest?.from ? formatDayDateTime(latest.from) : '—'}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                            <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block">
+                              Last Activated (Day &amp; Date)
+                            </span>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white mt-0.5 block">
+                              {client.lastReactivatedAt
+                                ? formatDayDateTime(client.lastReactivatedAt)
+                                : isClientSuspended(client.status)
+                                ? 'Currently Suspended'
+                                : '—'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {[...client.suspensionHistory].reverse().map((item, idx) => {
                       const isClosed = Boolean(item.resumedAt);
                       const pausedBy =
@@ -2483,11 +2550,17 @@ export default function ClientProfileDashboardPage({
                               year: 'numeric',
                             })
                           : '—';
+                      const sameMonthReactivation =
+                        isClosed &&
+                        item.billingPausedFromMonth &&
+                        item.billingResumedFromMonth &&
+                        item.billingPausedFromMonth.year === item.billingResumedFromMonth.year &&
+                        item.billingPausedFromMonth.month === item.billingResumedFromMonth.month;
 
                       return (
                         <div
                           key={item._id || idx}
-                          className={`p-4 rounded-2xl border text-xs space-y-2 ${
+                          className={`p-4 rounded-2xl border text-xs space-y-2.5 ${
                             isClosed
                               ? 'bg-slate-100/60 dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10'
                               : 'bg-amber-500/[0.07] border-amber-500/35'
@@ -2503,45 +2576,43 @@ export default function ClientProfileDashboardPage({
                                 }`}
                               >
                                 {isClosed
-                                  ? `Reactivated (${item.resumptionType === 'AUTOMATIC' ? 'Auto' : 'Manual'})`
+                                  ? `Activated (${item.resumptionType === 'AUTOMATIC' ? 'Auto' : 'Manual'})`
                                   : 'Currently Suspended'}
                               </span>
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300">
                                 {item.type === SuspensionType.PERMANENT ? 'Permanent' : 'Temporary'}
                               </span>
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                                Duration: {formatPausedDuration(item.from, item.resumedAt)}
+                              </span>
                             </div>
                             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              Paused: {formatMonthObj(item.billingPausedFromMonth)} →{' '}
-                              {isClosed ? `Resumed: ${formatMonthObj(item.billingResumedFromMonth)}` : 'Billing Stopped'}
+                              {sameMonthReactivation
+                                ? `Same-month reactivation (${formatMonthObj(item.billingResumedFromMonth)} billed)`
+                                : isClosed
+                                ? `Billing Paused: ${formatMonthObj(item.billingPausedFromMonth)} → Restarted: ${formatMonthObj(item.billingResumedFromMonth)}`
+                                : `Billing Stopped From: ${formatMonthObj(item.billingPausedFromMonth)}`}
                             </span>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                             <div>
                               <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                Suspended Date
+                                Suspended Date &amp; Day
                               </span>
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                {new Date(item.from).toLocaleDateString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}{' '}
-                                ({pausedBy})
+                              <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                                {formatDayDateTime(item.from)}
                               </span>
+                              <span className="text-[10px] text-slate-500">By {pausedBy}</span>
                             </div>
 
                             <div>
                               <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                {item.until ? 'Scheduled Until' : 'Suspension Window'}
+                                {item.until ? 'Scheduled Auto-Resume' : 'Suspension Mode'}
                               </span>
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200 block">
                                 {item.until
-                                  ? new Date(item.until).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })
+                                  ? formatDayDate(item.until)
                                   : item.type === SuspensionType.PERMANENT
                                   ? 'Indefinite (Permanent)'
                                   : 'Manual reactivation'}
@@ -2550,31 +2621,30 @@ export default function ClientProfileDashboardPage({
 
                             <div>
                               <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                Reactivated Date
+                                Activated Date &amp; Day
                               </span>
                               <span
-                                className={`font-semibold ${
+                                className={`font-semibold block ${
                                   isClosed
                                     ? 'text-emerald-600 dark:text-emerald-400'
                                     : 'text-amber-600 dark:text-amber-400'
                                 }`}
                               >
                                 {item.resumedAt
-                                  ? `${new Date(item.resumedAt).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })} (${resumedBy})`
+                                  ? formatDayDateTime(item.resumedAt)
                                   : 'Still Suspended'}
                               </span>
+                              {item.resumedAt && (
+                                <span className="text-[10px] text-slate-500">By {resumedBy}</span>
+                              )}
                             </div>
                           </div>
 
-                          <p className="text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200/60 dark:border-white/5">
+                          <p className="text-slate-600 dark:text-slate-300 pt-1.5 border-t border-slate-200/60 dark:border-white/5">
                             <span className="font-bold">Reason:</span> {item.reason}
                             {item.resumedNote ? (
                               <span className="block text-[11px] text-slate-500 mt-0.5">
-                                <span className="font-semibold">Reactivation Note:</span> {item.resumedNote}
+                                <span className="font-semibold">Activation Note:</span> {item.resumedNote}
                               </span>
                             ) : null}
                           </p>
@@ -2841,30 +2911,26 @@ export default function ClientProfileDashboardPage({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Suspension Date *
-                  </label>
-                  <input
-                    type="date"
-                    value={suspendFrom}
-                    onChange={(e) => setSuspendFrom(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Effective Date &amp; Day (Auto-Registered)
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    {formatDayDateTime(new Date())}
+                  </span>
                 </div>
-
                 {suspendType === SuspensionType.TEMPORARY && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <div className="sm:text-right">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                       Auto-Reactivate Date (Optional)
                     </label>
                     <input
                       type="date"
                       value={suspendUntil}
-                      min={suspendFrom || undefined}
+                      min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
                       onChange={(e) => setSuspendUntil(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                      className="px-3 py-1.5 rounded-xl bg-white/70 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
                     />
                   </div>
                 )}
@@ -2944,34 +3010,24 @@ export default function ClientProfileDashboardPage({
               </div>
 
               {client.suspension && (
-                <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] text-xs space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Suspended Since:</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {new Date(client.suspension.from).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
+                <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] text-xs space-y-1.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Suspended On:</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200 text-right">
+                      {formatDayDateTime(client.suspension.from)}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Activation Registered:</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 text-right">
+                      {formatDayDateTime(new Date())} (Auto)
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/5">
                     Reason: {client.suspension.reason}
                   </div>
                 </div>
               )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Reactivation Date *
-                </label>
-                <input
-                  type="date"
-                  value={reinstateDate}
-                  onChange={(e) => setReinstateDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white/60 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -2987,16 +3043,14 @@ export default function ClientProfileDashboardPage({
               </div>
 
               <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-700 dark:text-emerald-300">
-                Monthly billing will restart only from{' '}
+                Client status will immediately become <strong>ACTIVE</strong> with today&apos;s date &amp; day registered automatically. Monthly billing will restart from{' '}
                 <strong>
-                  {reinstateDate
-                    ? new Date(`${reinstateDate}T00:00:00`).toLocaleDateString('en-IN', {
-                        month: 'long',
-                        year: 'numeric',
-                      })
-                    : 'this month'}
-                </strong>
-                . Previously suspended months remain marked as <strong>Suspended</strong> and will not be billed.
+                  {new Date().toLocaleDateString('en-IN', {
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </strong>{' '}
+                while passed suspended months remain <strong>Suspended</strong> (₹0.00).
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">

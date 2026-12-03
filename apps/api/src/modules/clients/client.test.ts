@@ -9,6 +9,7 @@ import { ProviderModel } from '../providers/provider.model.js';
 import { PlanModel } from '../plans/plan.model.js';
 import { PaymentModel } from '../payments/payment.model.js';
 import { MonthlyDueModel } from '../dues/due.model.js';
+import { LedgerEntryModel } from '../ledger/ledger.model.js';
 import { ClientModel } from './client.model.js';
 import { billingService } from '../billing/billing.service.js';
 import { runAutoReinstatement } from '../../jobs/reinstate.job.js';
@@ -743,5 +744,97 @@ describe('Client Management & 360 View Integration Tests', () => {
       month: now.getMonth() + 1,
     });
     expect(currentDue).toBeTruthy();
+  });
+
+  it('should automatically register today suspension & activation timestamps and maintain exact ledger and due financial reconciliation', async () => {
+    // 1. Onboard client with 1 prior month + current month due
+    const now = new Date();
+    const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+    const createRes = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Financial Precision Client',
+        address: 'Lane 9, Ocean View',
+        phone: '9855443322',
+        activationDate: prevMonthDate.toISOString(),
+        billingStartMonth: {
+          year: prevMonthDate.getFullYear(),
+          month: prevMonthDate.getMonth() + 1,
+        },
+        subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+      });
+    expect(createRes.status).toBe(201);
+    const createdClient = (createRes.body as { data: { _id: string; monthlyAmountMinor: number; outstandingBalanceMinor: number } }).data;
+    const clientId = createdClient._id;
+    const monthlyFee = createdClient.monthlyAmountMinor;
+    expect(createdClient.outstandingBalanceMinor).toBe(monthlyFee * 2);
+
+    // 2. Suspend WITHOUT sending `from` -> server registers exact current date & stops current month's unpaid due, keeping prior month untouched
+    const beforeSusp = Date.now();
+    const suspRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.TEMPORARY,
+        reason: 'Immediate temporary pause requested today',
+      });
+    expect(suspRes.status).toBe(200);
+    const afterSusp = Date.now();
+
+    const suspClient = await ClientModel.findById(clientId);
+    expect(suspClient?.suspension?.from).toBeTruthy();
+    const recordedFromMs = new Date(suspClient!.suspension!.from).getTime();
+    expect(recordedFromMs).toBeGreaterThanOrEqual(beforeSusp - 2000);
+    expect(recordedFromMs).toBeLessThanOrEqual(afterSusp + 2000);
+
+    // Prior month's UNPAID due remains (1 * monthlyFee); current month stopped cleanly
+    const duesAfterSusp = await MonthlyDueModel.find({ clientId });
+    expect(duesAfterSusp).toHaveLength(1);
+    expect(duesAfterSusp[0]?.year).toBe(prevMonthDate.getFullYear());
+    expect(duesAfterSusp[0]?.month).toBe(prevMonthDate.getMonth() + 1);
+    expect(suspClient?.outstandingBalanceMinor).toBe(monthlyFee);
+
+    // Ledger entries (2 CHARGE - 1 ADJUSTMENT = 1 * monthlyFee) reconcile with outstandingBalanceMinor
+    const ledgerAfterSusp = await LedgerEntryModel.find({ clientId });
+    const netLedgerAfterSusp = ledgerAfterSusp.reduce(
+      (sum, entry) => sum + entry.debitMinor - entry.creditMinor,
+      0
+    );
+    expect(netLedgerAfterSusp).toBe(monthlyFee);
+
+    // 3. Un-suspend / Activate WITHOUT sending `resumedAt` -> server registers exact activation timestamp & resumes current month billing
+    const beforeRein = Date.now();
+    const reinRes = await request(app)
+      .post(`/api/v1/clients/${clientId}/reinstate`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        note: 'Client requested immediate reactivation',
+      });
+    expect(reinRes.status).toBe(200);
+    const afterRein = Date.now();
+
+    const activeClient = await ClientModel.findById(clientId);
+    expect(activeClient?.status).toBe(ClientStatus.ACTIVE);
+    expect(activeClient?.lastReactivatedAt).toBeTruthy();
+    const reactivatedMs = new Date(activeClient!.lastReactivatedAt!).getTime();
+    expect(reactivatedMs).toBeGreaterThanOrEqual(beforeRein - 2000);
+    expect(reactivatedMs).toBeLessThanOrEqual(afterRein + 2000);
+    expect(activeClient?.suspensionHistory).toHaveLength(1);
+    expect(activeClient?.suspensionHistory[0]?.resumedAt).toBeTruthy();
+    expect(activeClient?.suspensionHistory[0]?.resumptionType).toBe('MANUAL');
+
+    // Billing resumed cleanly for current month: 2 unpaid dues (prior + current) and ledger matches exactly
+    const duesAfterRein = await MonthlyDueModel.find({ clientId });
+    expect(duesAfterRein).toHaveLength(2);
+    expect(activeClient?.outstandingBalanceMinor).toBe(monthlyFee * 2);
+
+    const ledgerAfterRein = await LedgerEntryModel.find({ clientId });
+    const netLedgerAfterRein = ledgerAfterRein.reduce(
+      (sum, entry) => sum + entry.debitMinor - entry.creditMinor,
+      0
+    );
+    expect(netLedgerAfterRein).toBe(monthlyFee * 2);
   });
 });

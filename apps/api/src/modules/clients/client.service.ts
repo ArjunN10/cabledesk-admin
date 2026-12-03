@@ -17,6 +17,7 @@ import { AppError } from '../../core/errors/app-error.js';
 import { createAuditLog } from '../audit/audit.service.js';
 import {
   findSuspensionForMonth,
+  getDatePartsInTimezone,
   dateToYearMonthIndex,
   toYearMonthIndex,
 } from './suspension.utils.js';
@@ -323,10 +324,11 @@ export class ClientService {
       throw new AppError(404, 'NOT_FOUND', 'Client not found');
     }
 
-    const year = targetYear || new Date().getFullYear();
+    const settings = await getSettings();
+    const tz = settings.timezone || 'Asia/Kolkata';
     const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth() + 1;
+    const { year: currentYear, month: currentMonth } = getDatePartsInTimezone(now, tz);
+    const year = targetYear || currentYear;
 
     // Fetch all monthly dues for this client in the requested year
     const dues = await MonthlyDueModel.find({
@@ -468,7 +470,10 @@ export class ClientService {
           year > currentYear || (year === currentYear && m > currentMonth);
 
         const suspMatch = !isBeforeActivation
-          ? findSuspensionForMonth(client, year, m, { forCalendarFuture: isFuture })
+          ? findSuspensionForMonth(client, year, m, {
+              forCalendarFuture: isFuture,
+              timeZone: tz,
+            })
           : null;
 
         let status: MonthGridItem['status'] = 'NOT_ACTIVE';
@@ -683,6 +688,25 @@ export class ClientService {
   }
 
   /**
+   * Recomputes client.outstandingBalanceMinor directly from all remaining MonthlyDue
+   * documents inside an active transaction so client balance and dues never drift.
+   */
+  private async reconcileOutstandingBalance(
+    clientId: Types.ObjectId,
+    session: mongoose.ClientSession
+  ): Promise<number> {
+    const dues = await MonthlyDueModel.find({ clientId }).session(session);
+    let totalOutstanding = 0;
+    for (const due of dues) {
+      const settled = add(due.paidAmountMinor, due.waivedAmountMinor);
+      const balance = due.billedAmountMinor > settled ? sub(due.billedAmountMinor, settled) : 0;
+      totalOutstanding = add(totalOutstanding, balance);
+    }
+    assertMinorUnit(totalOutstanding, 'outstandingBalanceMinor');
+    return totalOutstanding;
+  }
+
+  /**
    * Suspends a client (Temporary or Permanent), records exact dates & history,
    * and stops billing for suspended months (reversing untouched uncollected dues
    * from the suspension month onward).
@@ -757,6 +781,10 @@ export class ClientService {
         confirmationName: trimmedConfirm,
       };
 
+      const settings = await getSettings();
+      const tz = settings.timezone || 'Asia/Kolkata';
+      const pauseParts = getDatePartsInTimezone(fromDate, tz);
+
       if (!Array.isArray(client.suspensionHistory)) {
         client.suspensionHistory = [];
       }
@@ -769,15 +797,14 @@ export class ClientService {
         suspendedAt,
         confirmationName: trimmedConfirm,
         billingPausedFromMonth: {
-          year: fromDate.getFullYear(),
-          month: fromDate.getMonth() + 1,
+          year: pauseParts.year,
+          month: pauseParts.month,
         },
       });
 
       // Stop billing for untouched unpaid dues from the suspension month onward
-      const settings = await getSettings();
       if (settings.pauseBillingOnSuspension) {
-        const suspStartYm = dateToYearMonthIndex(fromDate);
+        const suspStartYm = toYearMonthIndex(pauseParts.year, pauseParts.month);
         const uncollectedDues = await MonthlyDueModel.find({
           clientId: client._id,
           status: MonthlyDueStatus.UNPAID,
@@ -788,10 +815,6 @@ export class ClientService {
         for (const due of uncollectedDues) {
           if (toYearMonthIndex(due.year, due.month) >= suspStartYm) {
             assertMinorUnit(due.billedAmountMinor, 'billedAmountMinor');
-            client.outstandingBalanceMinor = Math.max(
-              0,
-              sub(client.outstandingBalanceMinor, due.billedAmountMinor)
-            );
             await LedgerEntryModel.create(
               [
                 {
@@ -811,10 +834,30 @@ export class ClientService {
             stoppedMonthsCount++;
           }
         }
+
+        // Reconcile outstandingBalanceMinor strictly from remaining MonthlyDue documents
+        client.outstandingBalanceMinor = await this.reconcileOutstandingBalance(
+          client._id,
+          session
+        );
       }
 
-      const fromStr = fromDate.toISOString().slice(0, 10);
-      const untilStr = untilDate ? ` until ${untilDate.toISOString().slice(0, 10)}` : '';
+      const fromStr = fromDate.toLocaleDateString('en-IN', {
+        timeZone: tz,
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      const untilStr = untilDate
+        ? ` until ${untilDate.toLocaleDateString('en-IN', {
+            timeZone: tz,
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}`
+        : '';
       client.remarks.push({
         text: `Suspended (${input.type.toLowerCase()}) effective ${fromStr}${untilStr}. Reason: ${trimmedReason}. Monthly billing paused.`,
         createdBy: actorId,
@@ -925,11 +968,15 @@ export class ClientService {
         throw new AppError(400, 'NOT_SUSPENDED', 'Client is not currently suspended');
       }
 
+      const settings = await getSettings();
+      const tz = settings.timezone || 'Asia/Kolkata';
+
       previousStatus = client.status;
       previousSuspension = client.suspension ? { ...client.suspension } : undefined;
       resumedAt = input?.resumedAt ? new Date(input.resumedAt) : new Date();
-      resumeYear = resumedAt.getFullYear();
-      resumeMonth = resumedAt.getMonth() + 1;
+      const resumeParts = getDatePartsInTimezone(resumedAt, tz);
+      resumeYear = resumeParts.year;
+      resumeMonth = resumeParts.month;
       const trimmedNote = input?.note?.trim();
 
       client.status = ClientStatus.ACTIVE;
@@ -959,6 +1006,7 @@ export class ClientService {
           entry.billingResumedFromMonth = { year: resumeYear, month: resumeMonth };
         }
       } else if (previousSuspension?.from) {
+        const prevParts = getDatePartsInTimezone(previousSuspension.from, tz);
         client.suspensionHistory.push({
           type: previousSuspension.type,
           reason: previousSuspension.reason,
@@ -968,8 +1016,8 @@ export class ClientService {
           suspendedAt: previousSuspension.suspendedAt || previousSuspension.from,
           confirmationName: previousSuspension.confirmationName,
           billingPausedFromMonth: {
-            year: new Date(previousSuspension.from).getFullYear(),
-            month: new Date(previousSuspension.from).getMonth() + 1,
+            year: prevParts.year,
+            month: prevParts.month,
           },
           resumedAt,
           resumedBy: isAutomatic ? undefined : actorId,
@@ -1007,6 +1055,16 @@ export class ClientService {
         billingActorId,
         session
       );
+
+      // Reconcile outstandingBalanceMinor strictly from remaining MonthlyDue documents
+      const reconciledAfterResume = await this.reconcileOutstandingBalance(
+        client._id,
+        session
+      );
+      if (client.outstandingBalanceMinor !== reconciledAfterResume) {
+        client.outstandingBalanceMinor = reconciledAfterResume;
+        await client.save({ session });
+      }
 
       await session.commitTransaction();
       savedClient = client;

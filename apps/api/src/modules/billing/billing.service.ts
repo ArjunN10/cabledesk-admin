@@ -86,7 +86,7 @@ export class BillingService {
       // Check suspension rule: skip both active and historical suspension months when pauseBillingOnSuspension is enabled
       if (
         settings.pauseBillingOnSuspension &&
-        findSuspensionForMonth(client, year, month)
+        findSuspensionForMonth(client, year, month, { timeZone: settings.timezone })
       ) {
         // Skip billing during suspended month (never back-bill suspended periods)
         continue;
