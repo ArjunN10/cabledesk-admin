@@ -93,6 +93,42 @@ function formatDayDate(dateInput: string | Date): string {
   });
 }
 
+function toLocalDateInput(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getDeadlineDateAfterDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return toLocalDateInput(d);
+}
+
+function getDeadlineDateAfterMonths(months: number): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() + months);
+  return toLocalDateInput(d);
+}
+
+function computeNextDayActivationTimestamp(
+  deadlineDateStr: string,
+  activationTimeStr: string = '00:00'
+): Date | null {
+  if (!deadlineDateStr) return null;
+  const parts = deadlineDateStr.split('-').map((n) => parseInt(n, 10));
+  const y = parts[0];
+  const m = parts[1];
+  const d = parts[2];
+  if (!y || !m || !d) return null;
+  const [hhStr, mmStr] = (activationTimeStr || '00:00').split(':');
+  const hh = parseInt(hhStr || '0', 10) || 0;
+  const mm = parseInt(mmStr || '0', 10) || 0;
+  // Deadline day passes -> activates at next day starting (d + 1) at chosen time (default 00:00)
+  return new Date(y, m - 1, d + 1, hh, mm, 0, 0);
+}
+
 function formatPausedDuration(fromInput: string | Date, toInput?: string | Date): string {
   const start = new Date(fromInput).getTime();
   const end = toInput ? new Date(toInput).getTime() : Date.now();
@@ -166,6 +202,7 @@ interface Client360Data {
       from: string;
       until?: string;
       suspendedAt?: string;
+      preActivationNotifiedAt?: string;
       by?: { _id: string; name: string; role?: string } | string;
     };
     lastReactivatedAt?: string;
@@ -335,9 +372,14 @@ export default function ClientProfileDashboardPage({
   // Super Admin Suspension & Reactivation Modal state
   const [isSuspendModalOpen, setIsSuspendModalOpen] = useState(false);
   const [suspendType, setSuspendType] = useState<SuspensionType>(SuspensionType.TEMPORARY);
-  const [suspendUntil, setSuspendUntil] = useState<string>('');
+  const [suspendAutoMode, setSuspendAutoMode] = useState<'SCHEDULED' | 'MANUAL'>('SCHEDULED');
+  const [suspendDeadlineDate, setSuspendDeadlineDate] = useState<string>(() =>
+    getDeadlineDateAfterMonths(1)
+  );
+  const [suspendActivationTime, setSuspendActivationTime] = useState<string>('00:00');
   const [suspendConfirmationName, setSuspendConfirmationName] = useState('');
   const [suspendReason, setSuspendReason] = useState('');
+  const [suspendActionNow, setSuspendActionNow] = useState<Date>(() => new Date());
   const [isReinstateModalOpen, setIsReinstateModalOpen] = useState(false);
   const [reinstateNote, setReinstateNote] = useState('');
   const [isSubmittingSuspension, setIsSubmittingSuspension] = useState(false);
@@ -497,14 +539,23 @@ export default function ClientProfileDashboardPage({
           setIsSubmittingSuspension(false);
           return;
         }
-        const untilIso =
-          suspendType === SuspensionType.TEMPORARY && suspendUntil
-            ? new Date(`${suspendUntil}T23:59:59`).toISOString()
-            : undefined;
-        if (untilIso && new Date(untilIso).getTime() <= Date.now()) {
-          toast.error('Scheduled auto-reactivation date must be after today');
-          setIsSubmittingSuspension(false);
-          return;
+        let untilIso: string | undefined;
+        if (suspendType === SuspensionType.TEMPORARY && suspendAutoMode === 'SCHEDULED') {
+          if (!suspendDeadlineDate) {
+            toast.error('Please select a deadline date for scheduled auto-activation');
+            setIsSubmittingSuspension(false);
+            return;
+          }
+          const scheduledAt = computeNextDayActivationTimestamp(
+            suspendDeadlineDate,
+            suspendActivationTime
+          );
+          if (!scheduledAt || scheduledAt.getTime() <= Date.now()) {
+            toast.error('Scheduled activation date & time must be in the future');
+            setIsSubmittingSuspension(false);
+            return;
+          }
+          untilIso = scheduledAt.toISOString();
         }
 
         const res = await apiClient(`/api/v1/clients/${clientId}/suspend`, {
@@ -520,10 +571,18 @@ export default function ClientProfileDashboardPage({
           }),
         });
         if (res.success) {
-          toast.success(`Client ${data.client.name} suspended & monthly billing stopped`);
+          toast.success(
+            untilIso
+              ? `Client ${data.client.name} suspended until ${formatDayDate(
+                  new Date(`${suspendDeadlineDate}T00:00:00`)
+                )} (auto-activates ${formatDayDateTime(untilIso)})`
+              : `Client ${data.client.name} suspended & monthly billing stopped`
+          );
           setIsSuspendModalOpen(false);
           setSuspendReason('');
-          setSuspendUntil('');
+          setSuspendDeadlineDate(getDeadlineDateAfterMonths(1));
+          setSuspendActivationTime('00:00');
+          setSuspendAutoMode('SCHEDULED');
           setSuspendConfirmationName('');
           setSuspendType(SuspensionType.TEMPORARY);
           void fetchClient360(selectedYear, false);
@@ -993,12 +1052,15 @@ export default function ClientProfileDashboardPage({
               <button
                 type="button"
                 onClick={() => {
+                  setSuspendActionNow(new Date());
                   if (isClientSuspended(client.status)) {
                     setReinstateNote('');
                     setIsReinstateModalOpen(true);
                   } else {
                     setSuspendType(SuspensionType.TEMPORARY);
-                    setSuspendUntil('');
+                    setSuspendAutoMode('SCHEDULED');
+                    setSuspendDeadlineDate(getDeadlineDateAfterMonths(1));
+                    setSuspendActivationTime('00:00');
                     setSuspendConfirmationName('');
                     setSuspendReason('');
                     setIsSuspendModalOpen(true);
@@ -1045,14 +1107,16 @@ export default function ClientProfileDashboardPage({
                     Since {formatDayDateTime(client.suspension.from)}
                   </span>
                   {client.suspension.until && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
-                      Auto-Resume:{' '}
-                      {new Date(client.suspension.until).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </span>
+                    <>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
+                        Auto-Activates: {formatDayDateTime(client.suspension.until)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
+                        {client.suspension.preActivationNotifiedAt
+                          ? '1-Day Pre-Alert Sent'
+                          : '1-Day Pre-Alert Scheduled'}
+                      </span>
+                    </>
                   )}
                 </div>
                 <p className="text-xs text-slate-700 dark:text-slate-300">
@@ -1068,6 +1132,7 @@ export default function ClientProfileDashboardPage({
               <button
                 type="button"
                 onClick={() => {
+                  setSuspendActionNow(new Date());
                   setReinstateNote('');
                   setIsReinstateModalOpen(true);
                 }}
@@ -2612,7 +2677,7 @@ export default function ClientProfileDashboardPage({
                               </span>
                               <span className="font-semibold text-slate-800 dark:text-slate-200 block">
                                 {item.until
-                                  ? formatDayDate(item.until)
+                                  ? formatDayDateTime(item.until)
                                   : item.type === SuspensionType.PERMANENT
                                   ? 'Indefinite (Permanent)'
                                   : 'Manual reactivation'}
@@ -2911,30 +2976,140 @@ export default function ClientProfileDashboardPage({
                 </button>
               </div>
 
-              <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 text-xs flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Effective Date &amp; Day (Auto-Registered)
+                    Suspension Date &amp; Time (Auto-Fetched)
                   </span>
                   <span className="font-bold text-slate-900 dark:text-white">
-                    {formatDayDateTime(new Date())}
+                    {formatDayDateTime(suspendActionNow)}
                   </span>
                 </div>
-                {suspendType === SuspensionType.TEMPORARY && (
-                  <div className="sm:text-right">
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                      Auto-Reactivate Date (Optional)
-                    </label>
-                    <input
-                      type="date"
-                      value={suspendUntil}
-                      min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
-                      onChange={(e) => setSuspendUntil(e.target.value)}
-                      className="px-3 py-1.5 rounded-xl bg-white/70 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                    />
-                  </div>
-                )}
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/25 shrink-0">
+                  Live Time
+                </span>
               </div>
+
+              {suspendType === SuspensionType.TEMPORARY && (
+                <div className="p-3.5 rounded-2xl bg-cyan-500/[0.06] border border-cyan-500/25 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                      Reactivation &amp; Billing Resume Schedule
+                    </span>
+                    <div className="inline-flex rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-200 dark:border-white/15 p-0.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setSuspendAutoMode('SCHEDULED')}
+                        className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                          suspendAutoMode === 'SCHEDULED'
+                            ? 'bg-cyan-500 text-slate-950 font-black'
+                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Auto-Schedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSuspendAutoMode('MANUAL')}
+                        className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                          suspendAutoMode === 'MANUAL'
+                            ? 'bg-amber-500 text-slate-950 font-black'
+                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Manual Only
+                      </button>
+                    </div>
+                  </div>
+
+                  {suspendAutoMode === 'SCHEDULED' ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          { label: '7 Days', val: getDeadlineDateAfterDays(7) },
+                          { label: '15 Days', val: getDeadlineDateAfterDays(15) },
+                          { label: '1 Month', val: getDeadlineDateAfterMonths(1) },
+                          { label: '2 Months', val: getDeadlineDateAfterMonths(2) },
+                          { label: '3 Months', val: getDeadlineDateAfterMonths(3) },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setSuspendDeadlineDate(preset.val)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              suspendDeadlineDate === preset.val
+                                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-700 dark:text-cyan-300'
+                                : 'bg-white/60 dark:bg-white/[0.04] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-cyan-400'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            Pause Deadline Day *
+                          </label>
+                          <input
+                            type="date"
+                            value={suspendDeadlineDate}
+                            min={toLocalDateInput(new Date())}
+                            onChange={(e) => setSuspendDeadlineDate(e.target.value)}
+                            className="w-full px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            Next-Day Activation Time
+                          </label>
+                          <input
+                            type="time"
+                            value={suspendActivationTime}
+                            onChange={(e) => setSuspendActivationTime(e.target.value || '00:00')}
+                            className="w-full px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                          />
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const scheduledTarget = computeNextDayActivationTimestamp(
+                          suspendDeadlineDate,
+                          suspendActivationTime
+                        );
+                        if (!scheduledTarget) return null;
+                        const preAlertDay = new Date(
+                          scheduledTarget.getTime() - 24 * 60 * 60 * 1000
+                        );
+                        return (
+                          <div className="p-2.5 rounded-xl bg-white/60 dark:bg-slate-900/70 border border-cyan-500/20 text-[11px] space-y-1">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-500">Auto-Activates Next Day:</span>
+                              <span className="font-bold text-cyan-600 dark:text-cyan-300">
+                                {formatDayDateTime(scheduledTarget)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-500">Super Admin Pre-Alert:</span>
+                              <span className="font-semibold text-indigo-600 dark:text-indigo-300">
+                                {formatDayDate(preAlertDay)} (1 day before)
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 pt-0.5">
+                              You can still manually remove suspension &amp; activate anytime before this deadline.
+                            </p>
+                          </div>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Client stays paused indefinitely with billing stopped until Super Admin manually clicks <strong>Reactivate Client</strong>.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {suspendType === SuspensionType.PERMANENT && (
                 <div>
@@ -3017,10 +3192,18 @@ export default function ClientProfileDashboardPage({
                       {formatDayDateTime(client.suspension.from)}
                     </span>
                   </div>
+                  {client.suspension.until && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Scheduled Auto-Activation:</span>
+                      <span className="font-bold text-cyan-600 dark:text-cyan-400 text-right">
+                        {formatDayDateTime(client.suspension.until)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Activation Registered:</span>
+                    <span className="text-slate-500">Manual Activation Date &amp; Time:</span>
                     <span className="font-bold text-emerald-600 dark:text-emerald-400 text-right">
-                      {formatDayDateTime(new Date())} (Auto)
+                      {formatDayDateTime(suspendActionNow)} (Auto)
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/5">

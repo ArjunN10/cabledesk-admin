@@ -1094,22 +1094,36 @@ export class ClientService {
       userAgent: reqMeta?.userAgent,
     });
 
-    // Notify administrators and assigned agent of client reinstatement
+    // Notify Super Admin (and administrators for manual updates) & assigned agent of client reinstatement
     const resumeMonthLabel = `${MONTH_NAMES[resumeMonth - 1] || `Month ${resumeMonth}`} ${resumeYear}`;
+    const resumedFormatted = resumedAt.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
     await notificationService.createNotification({
-      recipientRole: UserRole.ADMIN,
+      recipientRole: isAutomatic ? UserRole.SUPER_ADMIN : UserRole.ADMIN,
       title: isAutomatic
-        ? `Client Reinstated: ${savedClient.name} (${savedClient.clientCode})`
+        ? `Client Reinstated (Auto Schedule): ${savedClient.name} (${savedClient.clientCode})`
         : `Client Reactivated: ${savedClient.name} (${savedClient.clientCode})`,
-      message: `${savedClient.name} (${savedClient.clientCode}) was ${isAutomatic ? 'automatically ' : ''}reinstated on ${resumedAt.toISOString().slice(0, 10)}. Monthly billing resumed from ${resumeMonthLabel}.`,
+      message: isAutomatic
+        ? `${savedClient.name} (${savedClient.clientCode}) has been automatically activated per schedule on ${resumedFormatted}. Monthly billing has restarted from ${resumeMonthLabel}.`
+        : `${savedClient.name} (${savedClient.clientCode}) was reactivated on ${resumedFormatted}. Monthly billing resumed from ${resumeMonthLabel}.`,
       type: 'REINSTATEMENT',
       severity: 'SUCCESS',
       metadata: {
+        event: isAutomatic ? 'AUTO_REINSTATE_COMPLETED' : 'MANUAL_REINSTATE_COMPLETED',
         clientId: savedClient._id,
         clientCode: savedClient.clientCode,
         clientName: savedClient.name,
         actorId,
         resumedAt,
+        scheduledUntil: previousSuspension?.until,
         billingResumedFromMonth: { year: resumeYear, month: resumeMonth },
       },
     });

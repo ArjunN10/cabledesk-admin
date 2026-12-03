@@ -21,6 +21,7 @@ export interface ISuspension {
   until?: Date;
   by: Types.ObjectId;
   suspendedAt?: Date;
+  preActivationNotifiedAt?: Date;
   confirmationName?: string;
 }
 
@@ -196,6 +197,7 @@ const ClientSchema = new Schema<ClientDocument>(
           until: { type: Date },
           by: { type: Schema.Types.ObjectId, ref: 'User' },
           suspendedAt: { type: Date },
+          preActivationNotifiedAt: { type: Date },
           confirmationName: { type: String },
         },
         { _id: false }
@@ -238,6 +240,7 @@ const ClientSchema = new Schema<ClientDocument>(
 
 ClientSchema.index({ name: 'text', phone: 'text', clientCode: 'text' });
 ClientSchema.index({ status: 1, assignedAgentId: 1 });
+ClientSchema.index({ status: 1, 'suspension.until': 1 });
 ClientSchema.index({ collectionType: 1, assignedAgentId: 1, status: 1 });
 ClientSchema.index({ name: 1 });
 ClientSchema.index({ outstandingBalanceMinor: -1 });

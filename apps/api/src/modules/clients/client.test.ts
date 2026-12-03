@@ -10,6 +10,7 @@ import { PlanModel } from '../plans/plan.model.js';
 import { PaymentModel } from '../payments/payment.model.js';
 import { MonthlyDueModel } from '../dues/due.model.js';
 import { LedgerEntryModel } from '../ledger/ledger.model.js';
+import { NotificationModel } from '../notifications/notification.model.js';
 import { ClientModel } from './client.model.js';
 import { billingService } from '../billing/billing.service.js';
 import { runAutoReinstatement } from '../../jobs/reinstate.job.js';
@@ -836,5 +837,113 @@ describe('Client Management & 360 View Integration Tests', () => {
       0
     );
     expect(netLedgerAfterRein).toBe(monthlyFee * 2);
+  });
+
+  it('should send 1-day pre-alert once and auto-activate multiple clients independently without conflict', async () => {
+    const createClient = async (name: string, phone: string) => {
+      const res = await request(app)
+        .post('/api/v1/clients')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          name,
+          address: 'Sector 4',
+          phone,
+          subscriptions: [{ serviceType: ServiceType.INTERNET, providerId, planId }],
+        });
+      expect(res.status).toBe(201);
+      return (res.body as { data: { _id: string } }).data._id;
+    };
+
+    const clientAId = await createClient('PreAlert Tomorrow Client', '9811000001');
+    const clientBId = await createClient('Future Suspended Client', '9811000002');
+    const clientCId = await createClient('Deadline Elapsed Client', '9811000003');
+
+    const in12Hours = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    const in72Hours = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
+
+    // Suspend A (12h until activation -> within 24h pre-alert window)
+    expect(
+      (
+        await request(app)
+          .post(`/api/v1/clients/${clientAId}/suspend`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({
+            type: SuspensionType.TEMPORARY,
+            reason: 'Pre-alert schedule test',
+            until: in12Hours.toISOString(),
+          })
+      ).status
+    ).toBe(200);
+
+    // Suspend B (72h until activation -> neither pre-alert nor activation yet)
+    expect(
+      (
+        await request(app)
+          .post(`/api/v1/clients/${clientBId}/suspend`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({
+            type: SuspensionType.TEMPORARY,
+            reason: 'Future schedule test',
+            until: in72Hours.toISOString(),
+          })
+      ).status
+    ).toBe(200);
+
+    // Suspend C directly with expired deadline (`until` = 5 mins ago)
+    await request(app)
+      .post(`/api/v1/clients/${clientCId}/suspend`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: SuspensionType.TEMPORARY,
+        reason: 'Expired deadline test',
+        from: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+        until: fiveMinAgo.toISOString(),
+      });
+
+    // Run cron pass 1 -> A gets Pre-Alert, B untouched, C auto-activates
+    const run1 = await runAutoReinstatement();
+    expect(run1.preAlertCount).toBe(1);
+    expect(run1.reinstatedCount).toBe(1);
+
+    // Run cron pass 2 -> idempotent, 0 duplicate pre-alerts, 0 duplicate activations
+    const run2 = await runAutoReinstatement();
+    expect(run2.preAlertCount).toBe(0);
+    expect(run2.reinstatedCount).toBe(0);
+
+    const [clientA, clientB, clientC] = await Promise.all([
+      ClientModel.findById(clientAId),
+      ClientModel.findById(clientBId),
+      ClientModel.findById(clientCId),
+    ]);
+
+    expect(clientA?.status).toBe(ClientStatus.SUSPENDED_TEMPORARY);
+    expect(clientA?.suspension?.preActivationNotifiedAt).toBeTruthy();
+
+    expect(clientB?.status).toBe(ClientStatus.SUSPENDED_TEMPORARY);
+    expect(clientB?.suspension?.preActivationNotifiedAt).toBeUndefined();
+
+    expect(clientC?.status).toBe(ClientStatus.ACTIVE);
+    expect(clientC?.suspension).toBeUndefined();
+    expect(clientC?.suspensionHistory[0]?.resumptionType).toBe('AUTOMATIC');
+
+    // Verify Super Admin received BOTH distinct notifications:
+    // 1) Pre-Alert for Client A
+    const preAlertNotif = await NotificationModel.findOne({
+      recipientRole: UserRole.SUPER_ADMIN,
+      'metadata.event': 'AUTO_REINSTATE_PRE_ALERT',
+      'metadata.clientId': clientA!._id,
+    });
+    expect(preAlertNotif).toBeDefined();
+    expect(preAlertNotif?.title).toContain('Pre-Alert');
+
+    // 2) Auto-Activation completion notification for Client C
+    const activatedNotif = await NotificationModel.findOne({
+      recipientRole: UserRole.SUPER_ADMIN,
+      'metadata.event': 'AUTO_REINSTATE_COMPLETED',
+      'metadata.clientId': clientC!._id,
+    });
+    expect(activatedNotif).toBeDefined();
+    expect(activatedNotif?.title).toContain('Client Reinstated (Auto Schedule)');
   });
 });
