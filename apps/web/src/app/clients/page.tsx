@@ -127,14 +127,16 @@ export default function ClientsPage() {
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;
+    if (statusFilter !== 'ALL') count++;
     if (serviceCategoryFilter !== 'ALL') count++;
     if (collectionTypeFilter !== 'ALL') count++;
     if (accountStatusFilter !== 'ALL') count++;
     if (isDateRangeActive) count++;
     return count;
-  }, [serviceCategoryFilter, collectionTypeFilter, accountStatusFilter, isDateRangeActive]);
+  }, [statusFilter, serviceCategoryFilter, collectionTypeFilter, accountStatusFilter, isDateRangeActive]);
 
   const handleClearFilters = () => {
+    setStatusFilter('ALL');
     setServiceCategoryFilter('ALL');
     setCollectionTypeFilter('ALL');
     setAccountStatusFilter('ALL');
@@ -290,6 +292,59 @@ export default function ClientsPage() {
       activeCount,
       totalOverdueMinor,
       totalWalletMinor,
+    };
+  }, [clients]);
+
+  const filterOptionCounts = useMemo(() => {
+    let due = 0;
+    let paid = 0;
+    let wallet = 0;
+    let cable = 0;
+    let internet = 0;
+    let both = 0;
+    let agentMode = 0;
+    let onlineMode = 0;
+    let active = 0;
+    let suspendedTemp = 0;
+    let suspendedPerm = 0;
+
+    for (const c of clients) {
+      if ((c.outstandingBalanceMinor ?? 0) > 0) due++;
+      else paid++;
+      if ((c.walletBalanceMinor ?? 0) > 0) wallet++;
+
+      const hasCable =
+        c.subscriptions?.some((s) => s.serviceType === ServiceType.CABLE_TV) || Boolean(c.macId);
+      const hasInternet = c.subscriptions?.some((s) => s.serviceType === ServiceType.INTERNET);
+      const isBoth =
+        (hasCable && hasInternet) ||
+        c.subscriptions?.some((s) => s.serviceType === ServiceType.BOTH_BUNDLE);
+      if (hasCable) cable++;
+      if (hasInternet) internet++;
+      if (isBoth) both++;
+
+      if ((c.collectionType || 'AGENT') === 'ONLINE') onlineMode++;
+      else agentMode++;
+
+      const s = c.status || ClientStatus.ACTIVE;
+      if (s === ClientStatus.ACTIVE) active++;
+      else if (s === ClientStatus.SUSPENDED_TEMPORARY) suspendedTemp++;
+      else if (s === ClientStatus.SUSPENDED_PERMANENT) suspendedPerm++;
+    }
+
+    return {
+      total: clients.length,
+      due,
+      paid,
+      wallet,
+      cable,
+      internet,
+      both,
+      agentMode,
+      onlineMode,
+      active,
+      suspendedTemp,
+      suspendedPerm,
     };
   }, [clients]);
 
@@ -715,54 +770,6 @@ export default function ClientsPage() {
             </button>
           </div>
 
-          {/* Row 2: Single-Line Horizontal Swipeable Balance Status Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => handleStatusFilterChange('ALL')}
-              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'glass-pill-active'
-                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              All ({clients.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStatusFilterChange('DUE')}
-              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'DUE'
-                  ? 'bg-rose-500 text-white font-bold shadow-md shadow-rose-500/25'
-                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
-              }`}
-            >
-              Pending Dues ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) > 0).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStatusFilterChange('PAID')}
-              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'PAID'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/25'
-                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'
-              }`}
-            >
-              Paid Up ({clients.filter((c) => (c.outstandingBalanceMinor ?? 0) === 0).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStatusFilterChange('WALLET')}
-              className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
-                statusFilter === 'WALLET'
-                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-md shadow-cyan-500/25'
-                  : 'bg-slate-200/50 dark:bg-white/[0.04] text-slate-600 dark:text-slate-400 hover:text-cyan-500 hover:bg-cyan-500/10'
-              }`}
-            >
-              With Wallet ({clients.filter((c) => (c.walletBalanceMinor ?? 0) > 0).length})
-            </button>
-          </div>
-
           {/* Mobile Single-Row Sort Strip (md:hidden — keeps Sort + Asc/Desc strictly on 1 clean line!) */}
           <div className="flex md:hidden items-center gap-2 flex-nowrap">
             <div className="relative flex-1 min-w-0">
@@ -829,8 +836,30 @@ export default function ClientsPage() {
           {/* Expandable Advanced Filters Drawer (Organized Grid: Service/Mode/Status + Collection Date Period) */}
           {isFilterPanelOpen && (
             <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200 space-y-3">
-              {/* Group 1: Directory Filters */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {/* Group 1: Directory Filters (with live counts per option) */}
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 ${
+                  user?.role !== UserRole.COLLECTION_AGENT ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+                } gap-2`}
+              >
+                {/* Balance & Payment Category */}
+                <div className="relative">
+                  <select
+                    value={statusFilter}
+                    onChange={(e) =>
+                      handleStatusFilterChange(e.target.value as 'ALL' | 'DUE' | 'PAID' | 'WALLET')
+                    }
+                    aria-label="Filter by balance status"
+                    className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
+                  >
+                    <option value="ALL">All Balances ({filterOptionCounts.total})</option>
+                    <option value="DUE">Pending Dues ({filterOptionCounts.due})</option>
+                    <option value="PAID">Paid Up ({filterOptionCounts.paid})</option>
+                    <option value="WALLET">With Wallet ({filterOptionCounts.wallet})</option>
+                  </select>
+                  <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                </div>
+
                 {/* Service Category */}
                 <div className="relative">
                   <select
@@ -839,10 +868,16 @@ export default function ClientsPage() {
                     aria-label="Filter by service category"
                     className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                   >
-                    <option value="ALL">All Services</option>
-                    <option value={ServiceType.CABLE_TV}>Cable TV (Asianet &amp; MSOs)</option>
-                    <option value={ServiceType.INTERNET}>Broadband Internet</option>
-                    <option value={ServiceType.BOTH_BUNDLE}>Both (Cable + Internet)</option>
+                    <option value="ALL">All Services ({filterOptionCounts.total})</option>
+                    <option value={ServiceType.CABLE_TV}>
+                      Cable TV ({filterOptionCounts.cable})
+                    </option>
+                    <option value={ServiceType.INTERNET}>
+                      Broadband Internet ({filterOptionCounts.internet})
+                    </option>
+                    <option value={ServiceType.BOTH_BUNDLE}>
+                      Both Bundle ({filterOptionCounts.both})
+                    </option>
                   </select>
                   <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 </div>
@@ -859,9 +894,13 @@ export default function ClientsPage() {
                       aria-label="Filter by collection mode"
                       className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                     >
-                      <option value="ALL">All Collection Modes</option>
-                      <option value="AGENT">Agent Collection (Doorstep)</option>
-                      <option value="ONLINE">Online Collection (Direct)</option>
+                      <option value="ALL">All Collection Modes ({filterOptionCounts.total})</option>
+                      <option value="AGENT">
+                        Agent Collection ({filterOptionCounts.agentMode})
+                      </option>
+                      <option value="ONLINE">
+                        Online Collection ({filterOptionCounts.onlineMode})
+                      </option>
                     </select>
                     <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                   </div>
@@ -878,10 +917,16 @@ export default function ClientsPage() {
                     aria-label="Filter by account status"
                     className="w-full px-3 py-2 pr-7 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                   >
-                    <option value="ALL">All Account Statuses</option>
-                    <option value={ClientStatus.ACTIVE}>Active Accounts</option>
-                    <option value={ClientStatus.SUSPENDED_TEMPORARY}>Temporarily Suspended</option>
-                    <option value={ClientStatus.SUSPENDED_PERMANENT}>Barred / Permanent</option>
+                    <option value="ALL">All Account Statuses ({filterOptionCounts.total})</option>
+                    <option value={ClientStatus.ACTIVE}>
+                      Active Accounts ({filterOptionCounts.active})
+                    </option>
+                    <option value={ClientStatus.SUSPENDED_TEMPORARY}>
+                      Temporarily Suspended ({filterOptionCounts.suspendedTemp})
+                    </option>
+                    <option value={ClientStatus.SUSPENDED_PERMANENT}>
+                      Barred / Permanent ({filterOptionCounts.suspendedPerm})
+                    </option>
                   </select>
                   <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 </div>
@@ -993,6 +1038,23 @@ export default function ClientsPage() {
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mr-0.5">
                 Active:
               </span>
+              {statusFilter !== 'ALL' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  Balance:{' '}
+                  {statusFilter === 'DUE'
+                    ? `Pending Dues (${filterOptionCounts.due})`
+                    : statusFilter === 'PAID'
+                      ? `Paid Up (${filterOptionCounts.paid})`
+                      : `With Wallet (${filterOptionCounts.wallet})`}
+                  <button
+                    type="button"
+                    onClick={() => handleStatusFilterChange('ALL')}
+                    className="hover:text-rose-500 transition cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
               {serviceCategoryFilter !== 'ALL' && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
                   Service:{' '}
