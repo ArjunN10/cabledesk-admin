@@ -170,22 +170,20 @@ export class ReceiptService {
       const contentW = pageW - 72; // 36px left + 36px right
       const leftX = 36;
 
-      // Outer Executive Frame
+      // Outer Document Sheet Border & Crisp Top Accent Rule
       doc.rect(24, 24, pageW - 48, doc.page.height - 48).stroke('#CBD5E1');
+      doc.rect(24, 24, pageW - 48, 6).fill('#0284C7');
 
-      // ─── Top Brand Header Banner ─────────────────────────────────────────────
-      doc.rect(24, 24, pageW - 48, 86).fill('#0B192C');
-      doc.rect(24, 108, pageW - 48, 3).fill('#06B6D4');
-
-      // Brand Emblem / Logo (PNG/JPEG data URI safe fallback to crisp DCV vector monogram)
+      // ─── 1. Classic Split White Invoice Header ───────────────────────────────
       let drewLogo = false;
       if (settings.logo && /^data:image\/(png|jpe?g);base64,/i.test(settings.logo)) {
         try {
           const base64 = settings.logo.split(',')[1];
           if (base64) {
             const imgBuf = Buffer.from(base64, 'base64');
-            doc.roundedRect(leftX, 40, 46, 46, 8).fill('#FFFFFF');
-            doc.image(imgBuf, leftX + 4, 44, { fit: [38, 38], align: 'center', valign: 'center' });
+            doc.roundedRect(leftX, 44, 44, 44, 6).fill('#F8FAFC');
+            doc.roundedRect(leftX, 44, 44, 44, 6).stroke('#E2E8F0');
+            doc.image(imgBuf, leftX + 4, 48, { fit: [36, 36], align: 'center', valign: 'center' });
             drewLogo = true;
           }
         } catch {
@@ -193,187 +191,209 @@ export class ReceiptService {
         }
       }
       if (!drewLogo) {
-        doc.roundedRect(leftX, 40, 46, 46, 8).fill('#0E2A44');
-        doc.roundedRect(leftX, 40, 46, 46, 8).stroke('#06B6D4');
+        doc.roundedRect(leftX, 44, 44, 44, 6).fill('#F0F9FF');
+        doc.roundedRect(leftX, 44, 44, 44, 6).stroke('#BAE6FD');
         doc
-          .fontSize(14)
+          .fontSize(13)
           .font('Helvetica-Bold')
-          .fillColor('#22D3EE')
-          .text('DCV', leftX, 56, { width: 46, align: 'center' });
+          .fillColor('#0284C7')
+          .text('DCV', leftX, 59, { width: 44, align: 'center' });
       }
 
-      // Brand Title & Tagline
-      const titleX = leftX + 58;
+      const titleX = leftX + 56;
       doc
         .fontSize(18)
         .font('Helvetica-Bold')
-        .fillColor('#FFFFFF')
-        .text(brandName, titleX, 44, { width: 280 });
+        .fillColor('#0F172A')
+        .text(brandName, titleX, 46, { width: 250 });
       doc
         .fontSize(8.5)
         .font('Helvetica')
-        .fillColor('#94A3B8')
-        .text('Digital Cable TV & High-Speed Broadband Services', titleX, 66, { width: 280 });
-      doc
-        .fontSize(8)
-        .font('Helvetica-Bold')
-        .fillColor('#22D3EE')
-        .text('OFFICIAL PAYMENT INVOICE & STATEMENT', titleX, 80, { width: 280 });
+        .fillColor('#64748B')
+        .text('Digital Cable TV & High-Speed Broadband Services', titleX, 68, { width: 250 });
 
-      // Right Side Status & Invoice No
+      // Right Side: Large INVOICE Heading + Status Pill + Key/Value Meta
       doc
-        .fontSize(12)
+        .fontSize(18)
         .font('Helvetica-Bold')
-        .fillColor('#FFFFFF')
-        .text(payment.receiptNo, pageW - 220, 44, { width: 184, align: 'right' });
-      doc
-        .fontSize(8)
-        .font('Helvetica')
-        .fillColor('#CBD5E1')
-        .text(
-          `${formatDateIST(payment.collectedAt, timezone)} • ${formatTimeIST(payment.collectedAt, timezone)}`,
-          pageW - 220,
-          62,
-          { width: 184, align: 'right' }
-        );
+        .fillColor('#1E293B')
+        .text('INVOICE', pageW - 220, 44, { width: 112, align: 'right' });
 
-      const badgeX = pageW - 140;
+      const badgeX = pageW - 100;
       doc
-        .roundedRect(badgeX, 78, 104, 18, 9)
-        .fill(isVoided ? '#E11D48' : '#10B981');
+        .roundedRect(badgeX, 45, 64, 16, 4)
+        .fill(isVoided ? '#FFE4E6' : '#D1FAE5');
       doc
-        .fontSize(8)
+        .fontSize(7.5)
         .font('Helvetica-Bold')
-        .fillColor('#FFFFFF')
-        .text(isVoided ? 'VOIDED INVOICE' : 'PAID & VERIFIED', badgeX, 83, {
-          width: 104,
+        .fillColor(isVoided ? '#BE123C' : '#047857')
+        .text(isVoided ? 'VOIDED' : 'PAID', badgeX, 49.5, {
+          width: 64,
           align: 'center',
         });
 
-      // ─── 2-Column Bill To & Payment Method Details ───────────────────────────
-      let y = 126;
-      const cardGap = 14;
-      const cardW = (contentW - cardGap) / 2;
-      const cardH = 128;
-
-      // Left Card: Subscriber Details
-      doc.roundedRect(leftX, y, cardW, cardH, 8).fill('#F8FAFC');
-      doc.roundedRect(leftX, y, cardW, cardH, 8).stroke('#E2E8F0');
-
-      doc
-        .fontSize(8)
-        .font('Helvetica-Bold')
-        .fillColor('#0284C7')
-        .text('BILLED TO (SUBSCRIBER DETAILS)', leftX + 12, y + 10);
-
-      let ly = y + 26;
-      doc.fontSize(10.5).font('Helvetica-Bold').fillColor('#0F172A').text(client.name, leftX + 12, ly, {
-        width: cardW - 24,
+      const metaLeft = pageW - 225;
+      doc.fontSize(8).font('Helvetica').fillColor('#64748B').text('Invoice No:', metaLeft, 68, {
+        width: 72,
+        align: 'right',
       });
-      ly += 15;
       doc
-        .fontSize(8.5)
-        .font('Helvetica-Bold')
-        .fillColor('#334155')
-        .text(`Client ID: ${client.clientCode}`, leftX + 12, ly);
-      ly += 13;
-      doc
-        .fontSize(8.5)
-        .font('Helvetica')
-        .fillColor('#475569')
-        .text(`Phone: ${client.phone}`, leftX + 12, ly);
-      ly += 13;
-      doc
-        .fontSize(8)
-        .font('Helvetica')
-        .fillColor('#475569')
-        .text(`Address: ${client.address}`, leftX + 12, ly, {
-          width: cardW - 24,
-          height: 24,
-          ellipsis: true,
-        });
-      ly += 26;
-      doc
-        .fontSize(8)
         .font('Helvetica-Bold')
         .fillColor('#0F172A')
-        .text(`Package: ${packageSummary}`, leftX + 12, ly, {
-          width: cardW - 24,
-          height: 14,
+        .text(payment.receiptNo, metaLeft + 76, 68, { width: 113, align: 'right' });
+
+      doc.font('Helvetica').fillColor('#64748B').text('Date Paid:', metaLeft, 81, {
+        width: 72,
+        align: 'right',
+      });
+      doc
+        .font('Helvetica-Bold')
+        .fillColor('#0F172A')
+        .text(
+          `${formatDateIST(payment.collectedAt, timezone)}, ${formatTimeIST(payment.collectedAt, timezone)}`,
+          metaLeft + 76,
+          81,
+          { width: 113, align: 'right' }
+        );
+
+      doc.font('Helvetica').fillColor('#64748B').text('Billing Cycle:', metaLeft, 94, {
+        width: 72,
+        align: 'right',
+      });
+      doc
+        .font('Helvetica-Bold')
+        .fillColor('#0F172A')
+        .text(paidCycleLabel, metaLeft + 76, 94, { width: 113, align: 'right' });
+
+      doc
+        .strokeColor('#CBD5E1')
+        .lineWidth(1.2)
+        .moveTo(leftX, 114)
+        .lineTo(leftX + contentW, 114)
+        .stroke();
+
+      // ─── 2. Billed To & Payment Information (2-Column Executive Layout) ──────
+      let y = 128;
+      const colGap = 18;
+      const colW = (contentW - colGap) / 2;
+
+      // Left: Billed To (Clean Typographic Column)
+      doc
+        .fontSize(7.5)
+        .font('Helvetica-Bold')
+        .fillColor('#94A3B8')
+        .text('BILLED TO', leftX, y);
+
+      let ly = y + 14;
+      doc.fontSize(12).font('Helvetica-Bold').fillColor('#0F172A').text(client.name, leftX, ly, {
+        width: colW,
+      });
+      ly += 17;
+      doc
+        .fontSize(8.5)
+        .font('Helvetica-Bold')
+        .fillColor('#475569')
+        .text('Client ID: ', leftX, ly, { continued: true })
+        .fillColor('#0284C7')
+        .text(client.clientCode);
+      ly += 13;
+      doc
+        .fontSize(8.5)
+        .font('Helvetica-Bold')
+        .fillColor('#475569')
+        .text('Phone: ', leftX, ly, { continued: true })
+        .font('Helvetica')
+        .fillColor('#0F172A')
+        .text(client.phone);
+      ly += 13;
+      doc
+        .fontSize(8.5)
+        .font('Helvetica-Bold')
+        .fillColor('#475569')
+        .text('Address: ', leftX, ly, { continued: true })
+        .font('Helvetica')
+        .fillColor('#334155')
+        .text(client.address, { width: colW - 44, height: 24, ellipsis: true });
+      ly += 24;
+      doc
+        .fontSize(8.5)
+        .font('Helvetica-Bold')
+        .fillColor('#475569')
+        .text('Active Package: ', leftX, ly, { continued: true })
+        .font('Helvetica')
+        .fillColor('#0F172A')
+        .text(`${packageSummary} (${format(packageAmountMinor)}/mo)`, {
+          width: colW - 68,
+          height: 22,
           ellipsis: true,
         });
-      ly += 12;
+
+      // Right: Structured Payment Information Card
+      const rightX = leftX + colW + colGap;
       doc
-        .fontSize(8)
+        .fontSize(7.5)
         .font('Helvetica-Bold')
-        .fillColor('#0284C7')
-        .text(`Monthly Package Tariff: ${format(packageAmountMinor)} / month`, leftX + 12, ly);
+        .fillColor('#94A3B8')
+        .text('PAYMENT INFORMATION', rightX, y);
 
-      // Right Card: Payment Information & How Paid
-      const rightX = leftX + cardW + cardGap;
-      doc.roundedRect(rightX, y, cardW, cardH, 8).fill('#F8FAFC');
-      doc.roundedRect(rightX, y, cardW, cardH, 8).stroke('#E2E8F0');
+      const pBoxY = y + 14;
+      const pBoxH = 88;
+      doc.roundedRect(rightX, pBoxY, colW, pBoxH, 6).fill('#F8FAFC');
+      doc.roundedRect(rightX, pBoxY, colW, pBoxH, 6).stroke('#E2E8F0');
 
-      doc
-        .fontSize(8)
-        .font('Helvetica-Bold')
-        .fillColor('#0284C7')
-        .text('PAYMENT DETAILS (HOW PAID)', rightX + 12, y + 10);
-
-      let ry = y + 26;
-      const metaRows: Array<[string, string]> = [
-        ['Payment Date:', `${formatDateIST(payment.collectedAt, timezone)} (${formatTimeIST(payment.collectedAt, timezone)})`],
-        ['Billing Cycle:', paidCycleLabel],
+      let ry = pBoxY + 12;
+      const payRows: Array<[string, string]> = [
         ['Payment Method:', getMethodLabel(payment.method)],
-        ['Reference / UTR:', payment.referenceNo ? payment.referenceNo : 'Direct / Counter'],
+        ['Ref / UTR No:', payment.referenceNo ? payment.referenceNo : 'Counter / Direct'],
+        ['Channel:', payment.source || 'WEB'],
         [
-          'Paid / Collected By:',
+          'Collected By:',
           collector ? `${collector.name} (${getRoleLabel(collector.role)})` : 'Authorized Staff',
         ],
-        ['Payment Channel:', payment.source || 'WEB'],
       ];
 
-      for (const [k, v] of metaRows) {
-        doc.fontSize(8).font('Helvetica-Bold').fillColor('#475569').text(k, rightX + 12, ry, {
-          width: 82,
-        });
-        doc.fontSize(8).font('Helvetica').fillColor('#0F172A').text(v, rightX + 96, ry, {
-          width: cardW - 108,
-          height: 12,
-          ellipsis: true,
-        });
-        ry += 15.5;
+      for (const [k, v] of payRows) {
+        doc.fontSize(8).font('Helvetica').fillColor('#64748B').text(k, rightX + 12, ry, { width: 85 });
+        doc
+          .fontSize(8)
+          .font('Helvetica-Bold')
+          .fillColor('#0F172A')
+          .text(v, rightX + 95, ry, { width: colW - 107, align: 'right', ellipsis: true });
+        ry += 17.5;
       }
 
-      y += cardH + 16;
-
-      // ─── Itemized Monthly Package & Payments Breakdown Table ─────────────────
+      y = Math.max(ly + 24, pBoxY + pBoxH + 18);
       doc
-        .fontSize(9)
-        .font('Helvetica-Bold')
-        .fillColor('#0F172A')
-        .text('ITEMIZED BILLING & MONTH-WISE PAYMENT BREAKDOWN', leftX, y);
+        .strokeColor('#E2E8F0')
+        .lineWidth(1)
+        .moveTo(leftX, y)
+        .lineTo(leftX + contentW, y)
+        .stroke();
       y += 14;
 
-      // Table Header
-      doc.roundedRect(leftX, y, contentW, 24, 4).fill('#0F172A');
+      // ─── 3. Formal 5-Column Accounting Table ─────────────────────────────────
+      doc.roundedRect(leftX, y, contentW, 24, 4).fill('#0B192C');
       doc.fontSize(8).font('Helvetica-Bold').fillColor('#FFFFFF');
-      doc.text('Billing Cycle / Package Description', leftX + 10, y + 8, { width: 225 });
-      doc.text('Package / Billed', leftX + 240, y + 8, { width: 85, align: 'right' });
-      doc.text('Amount Paid', leftX + 335, y + 8, { width: 85, align: 'right' });
-      doc.text('Month Due / Status', leftX + 428, y + 8, { width: contentW - 438, align: 'right' });
+      doc.text('#', leftX + 10, y + 8, { width: 22 });
+      doc.text('DESCRIPTION / BILLING CYCLE', leftX + 34, y + 8, { width: 215 });
+      doc.text('PACKAGE', leftX + 255, y + 8, { width: 80, align: 'right' });
+      doc.text('AMOUNT PAID', leftX + 340, y + 8, { width: 85, align: 'right' });
+      doc.text('DUE STATUS', leftX + 430, y + 8, { width: contentW - 440, align: 'right' });
 
-      y += 28;
+      y += 26;
 
       const allocatedDueIdSet = new Set<string>();
       const tableRows: Array<{
-        desc: string;
+        idx: string;
+        title: string;
+        sub: string;
         billedText: string;
         paidText: string;
         statusText: string;
         isDuePending: boolean;
       }> = [];
 
+      let rowIdx = 1;
       if (payment.allocations && payment.allocations.length > 0) {
         for (const item of payment.allocations) {
           allocatedDueIdSet.add(item.monthlyDueId.toString());
@@ -387,195 +407,152 @@ export class ReceiptService {
             : `${MONTH_NAMES[(item.month || baseMonth) - 1]} ${item.year || baseYear}`;
           const plansLabel =
             due?.planSnapshot && due.planSnapshot.length > 0
-              ? ` (${due.planSnapshot.map((p) => p.planName).filter(Boolean).join(', ')})`
-              : '';
+              ? due.planSnapshot.map((p) => p.planName).filter(Boolean).join(', ')
+              : packageSummary;
 
           tableRows.push({
-            desc: `Subscription — ${mLabel}${plansLabel}`,
+            idx: String(rowIdx++).padStart(2, '0'),
+            title: `Monthly Subscription — ${mLabel}`,
+            sub: plansLabel,
             billedText: format(billedMinor),
             paidText: format(item.amountMinor),
-            statusText: monthRemMinor > 0 ? `Due: ${format(monthRemMinor)}` : 'SETTLED',
+            statusText: monthRemMinor > 0 ? `Due: ${format(monthRemMinor)}` : 'Settled',
             isDuePending: monthRemMinor > 0,
           });
         }
       } else {
         tableRows.push({
-          desc: `Monthly Subscription — ${paidCycleLabel}`,
+          idx: String(rowIdx++).padStart(2, '0'),
+          title: `Monthly Subscription — ${paidCycleLabel}`,
+          sub: packageSummary,
           billedText: format(packageAmountMinor),
           paidText: format(payment.amountReceivedMinor),
-          statusText: remainingDueMinor > 0 ? `Due: ${format(remainingDueMinor)}` : 'SETTLED',
+          statusText: remainingDueMinor > 0 ? `Due: ${format(remainingDueMinor)}` : 'Settled',
           isDuePending: remainingDueMinor > 0,
         });
       }
 
-      // Include any OTHER remaining overdue cycles not already shown above
       const extraOpenDues = openDues.filter((d) => !allocatedDueIdSet.has(d._id.toString()));
       for (const od of extraOpenDues.slice(0, 3)) {
         const odRem = Math.max(0, od.billedAmountMinor - od.paidAmountMinor - od.waivedAmountMinor);
         if (odRem > 0) {
           tableRows.push({
-            desc: `Previous Overdue — ${MONTH_NAMES[od.month - 1]} ${od.year}`,
+            idx: String(rowIdx++).padStart(2, '0'),
+            title: `Prior Overdue Balance — ${MONTH_NAMES[od.month - 1]} ${od.year}`,
+            sub: 'Unpaid Arrears',
             billedText: format(od.billedAmountMinor),
             paidText: '₹0.00',
-            statusText: `Overdue: ${format(odRem)}`,
+            statusText: `Due: ${format(odRem)}`,
             isDuePending: true,
           });
         }
       }
       if (extraOpenDues.length > 3) {
         tableRows.push({
-          desc: `+ ${extraOpenDues.length - 3} additional unpaid billing cycle(s)`,
+          idx: String(rowIdx++).padStart(2, '0'),
+          title: `+ ${extraOpenDues.length - 3} earlier unpaid cycle(s)`,
+          sub: 'Check subscriber ledger for full breakdown',
           billedText: '—',
           paidText: '₹0.00',
-          statusText: 'See Account',
+          statusText: 'Pending',
           isDuePending: true,
         });
       }
 
-      for (let i = 0; i < tableRows.length; i++) {
-        const row = tableRows[i];
-        if (!row) continue;
-        if (i % 2 === 1) {
-          doc.rect(leftX, y - 3, contentW, 20).fill('#F8FAFC');
-        }
-        doc.fontSize(8.2).font('Helvetica').fillColor('#1E293B').text(row.desc, leftX + 10, y + 2, {
-          width: 225,
-          height: 14,
-          ellipsis: true,
+      for (const row of tableRows) {
+        doc.fontSize(8).font('Helvetica').fillColor('#94A3B8').text(row.idx, leftX + 10, y + 6, {
+          width: 22,
         });
-        doc.font('Helvetica').fillColor('#475569').text(row.billedText, leftX + 240, y + 2, {
-          width: 85,
-          align: 'right',
-        });
-        doc.font('Helvetica-Bold').fillColor('#0F172A').text(row.paidText, leftX + 335, y + 2, {
-          width: 85,
+        doc
+          .fontSize(8.5)
+          .font('Helvetica-Bold')
+          .fillColor('#0F172A')
+          .text(row.title, leftX + 34, y + 4, { width: 215, ellipsis: true });
+        doc
+          .fontSize(7.5)
+          .font('Helvetica')
+          .fillColor('#64748B')
+          .text(row.sub, leftX + 34, y + 16, { width: 215, ellipsis: true });
+
+        doc.fontSize(8.5).font('Helvetica').fillColor('#475569').text(row.billedText, leftX + 255, y + 6, {
+          width: 80,
           align: 'right',
         });
         doc
+          .fontSize(8.5)
+          .font('Helvetica-Bold')
+          .fillColor('#0F172A')
+          .text(row.paidText, leftX + 340, y + 6, {
+            width: 85,
+            align: 'right',
+          });
+        doc
+          .fontSize(8.5)
           .font('Helvetica-Bold')
           .fillColor(row.isDuePending ? '#E11D48' : '#059669')
-          .text(row.statusText, leftX + 428, y + 2, {
-            width: contentW - 438,
+          .text(row.statusText, leftX + 430, y + 6, {
+            width: contentW - 440,
             align: 'right',
           });
 
-        doc.strokeColor('#E2E8F0').lineWidth(0.5).moveTo(leftX, y + 17).lineTo(leftX + contentW, y + 17).stroke();
-        y += 22;
+        y += 30;
+        doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(leftX, y).lineTo(leftX + contentW, y).stroke();
+        y += 2;
       }
 
-      if (payment.remarks) {
-        y += 4;
-        doc.roundedRect(leftX, y, contentW, 24, 5).fill('#F8FAFC');
-        doc
-          .fontSize(8)
-          .font('Helvetica-Bold')
-          .fillColor('#475569')
-          .text(`Payment Remarks: `, leftX + 10, y + 8, { continued: true })
-          .font('Helvetica')
-          .fillColor('#0F172A')
-          .text(payment.remarks, { width: contentW - 110, ellipsis: true });
-        y += 32;
-      } else {
-        y += 12;
-      }
+      y += 14;
 
-      // ─── 2-Column Executive Summary: Total Paid vs Next Month Payable ────────
-      const sumW = (contentW - cardGap) / 2;
-      const sumH = 104;
+      // ─── 4. Classic Bottom Grid: Next Month Schedule (Left) + Totals (Right) ─
+      const botGap = 18;
+      const botW = (contentW - botGap) / 2;
+      const boxH = 92;
 
-      // Left Summary Box: Payment & Overdue Status
-      doc.roundedRect(leftX, y, sumW, sumH, 8).fill('#ECFEFF');
-      doc.roundedRect(leftX, y, sumW, sumH, 8).stroke('#06B6D4');
+      // Left: Next Month Payment Schedule
+      const nextBg = remainingDueMinor > 0 ? '#FFF1F2' : '#F0F9FF';
+      const nextBorder = remainingDueMinor > 0 ? '#FECDD3' : '#BAE6FD';
+      const nextHeaderColor = remainingDueMinor > 0 ? '#BE123C' : '#0369A1';
+
+      doc.roundedRect(leftX, y, botW, boxH, 6).fill(nextBg);
+      doc.roundedRect(leftX, y, botW, boxH, 6).stroke(nextBorder);
 
       doc
-        .fontSize(8)
+        .fontSize(7.5)
         .font('Helvetica-Bold')
-        .fillColor('#0E7490')
-        .text('PAYMENT & BALANCE SUMMARY', leftX + 12, y + 10);
-
-      doc.fontSize(8.5).font('Helvetica').fillColor('#334155').text('Monthly Package Amount:', leftX + 12, y + 28);
-      doc
-        .font('Helvetica-Bold')
-        .fillColor('#0F172A')
-        .text(format(packageAmountMinor), leftX + sumW - 112, y + 28, { width: 100, align: 'right' });
-
-      doc.fontSize(8.5).font('Helvetica').fillColor('#334155').text(`Amount Paid (${paidCycleLabel}):`, leftX + 12, y + 46);
-      doc
-        .fontSize(10.5)
-        .font('Helvetica-Bold')
-        .fillColor('#059669')
-        .text(format(payment.amountReceivedMinor), leftX + sumW - 112, y + 45, {
-          width: 100,
-          align: 'right',
+        .fillColor(nextHeaderColor)
+        .text(`NEXT MONTH SCHEDULE — ${nextMonthLabel.toUpperCase()}`, leftX + 12, y + 11, {
+          width: botW - 24,
         });
 
       doc
-        .strokeColor('#A5F3FC')
-        .lineWidth(0.8)
-        .moveTo(leftX + 12, y + 68)
-        .lineTo(leftX + sumW - 12, y + 68)
-        .stroke();
-
-      doc
-        .fontSize(8.5)
-        .font('Helvetica-Bold')
-        .fillColor(remainingDueMinor > 0 ? '#BE123C' : '#065F46')
-        .text('Current Overdue / Due Amount:', leftX + 12, y + 78);
-      doc
-        .fontSize(10)
-        .font('Helvetica-Bold')
-        .fillColor(remainingDueMinor > 0 ? '#E11D48' : '#059669')
-        .text(
-          remainingDueMinor > 0 ? format(remainingDueMinor) : '₹0.00 (Settled)',
-          leftX + sumW - 120,
-          y + 77,
-          { width: 108, align: 'right' }
-        );
-
-      // Right Summary Box: Next Month Projected Payable Amount
-      const nextCardBg = remainingDueMinor > 0 ? '#FFF1F2' : '#EEF2FF';
-      const nextCardBorder = remainingDueMinor > 0 ? '#FDA4AF' : '#818CF8';
-      const nextCardTitle = remainingDueMinor > 0 ? '#BE123C' : '#3730A3';
-
-      doc.roundedRect(rightX, y, sumW, sumH, 8).fill(nextCardBg);
-      doc.roundedRect(rightX, y, sumW, sumH, 8).stroke(nextCardBorder);
-
-      doc
-        .fontSize(8)
-        .font('Helvetica-Bold')
-        .fillColor(nextCardTitle)
-        .text(`NEXT MONTH PAYABLE (${nextMonthLabel.toUpperCase()})`, rightX + 12, y + 10);
-
-      doc
-        .fontSize(8.5)
+        .fontSize(8.2)
         .font('Helvetica')
-        .fillColor('#334155')
-        .text(`Next Month Package (${nextMonthLabel}):`, rightX + 12, y + 28);
+        .fillColor('#475569')
+        .text('Next Month Package Tariff:', leftX + 12, y + 29);
       doc
         .font('Helvetica-Bold')
         .fillColor('#0F172A')
-        .text(format(packageAmountMinor), rightX + sumW - 112, y + 28, { width: 100, align: 'right' });
+        .text(format(packageAmountMinor), leftX + botW - 108, y + 29, { width: 96, align: 'right' });
 
       doc
-        .fontSize(8.5)
+        .fontSize(8.2)
         .font('Helvetica')
-        .fillColor(remainingDueMinor > 0 ? '#BE123C' : '#059669')
-        .text('Pending / Overdue Due Added:', rightX + 12, y + 46);
+        .fillColor('#475569')
+        .text('Unpaid Overdue Balance:', leftX + 12, y + 45);
       doc
         .font('Helvetica-Bold')
         .fillColor(remainingDueMinor > 0 ? '#E11D48' : '#059669')
         .text(
           remainingDueMinor > 0 ? `+ ${format(remainingDueMinor)}` : '₹0.00 (None)',
-          rightX + sumW - 112,
-          y + 46,
-          { width: 100, align: 'right' }
+          leftX + botW - 108,
+          y + 45,
+          { width: 96, align: 'right' }
         );
 
       doc
-        .strokeColor(nextCardBorder)
+        .strokeColor(nextBorder)
         .lineWidth(0.8)
-        .moveTo(rightX + 12, y + 68)
-        .lineTo(rightX + sumW - 12, y + 68)
+        .moveTo(leftX + 12, y + 63)
+        .lineTo(leftX + botW - 12, y + 63)
         .stroke();
 
       doc
@@ -583,42 +560,117 @@ export class ReceiptService {
         .font('Helvetica-Bold')
         .fillColor('#0F172A')
         .text(
-          remainingDueMinor > 0 ? 'Total Next Month (Due + Package):' : 'Next Month Estimated Bill:',
-          rightX + 12,
-          y + 78
+          remainingDueMinor > 0 ? 'Total Needed Next Month:' : 'Next Month Payable:',
+          leftX + 12,
+          y + 71
         );
       doc
-        .fontSize(11)
+        .fontSize(10.5)
         .font('Helvetica-Bold')
-        .fillColor(remainingDueMinor > 0 ? '#E11D48' : '#3730A3')
-        .text(format(nextMonthPayableMinor), rightX + sumW - 112, y + 76, {
+        .fillColor(remainingDueMinor > 0 ? '#E11D48' : '#0284C7')
+        .text(format(nextMonthPayableMinor), leftX + botW - 108, y + 70, {
+          width: 96,
+          align: 'right',
+        });
+
+      // Right: Classic Accounting Totals Box
+      const totX = leftX + botW + botGap;
+      doc.roundedRect(totX, y, botW, boxH, 6).fill('#F8FAFC');
+      doc.roundedRect(totX, y, botW, boxH, 6).stroke('#E2E8F0');
+
+      doc
+        .fontSize(8.5)
+        .font('Helvetica')
+        .fillColor('#475569')
+        .text('Monthly Package Tariff', totX + 14, y + 14);
+      doc
+        .font('Helvetica-Bold')
+        .fillColor('#0F172A')
+        .text(format(packageAmountMinor), totX + botW - 114, y + 14, { width: 100, align: 'right' });
+
+      doc
+        .fontSize(8.5)
+        .font('Helvetica')
+        .fillColor('#475569')
+        .text(`Amount Paid (${paidCycleLabel})`, totX + 14, y + 33);
+      doc
+        .font('Helvetica-Bold')
+        .fillColor('#047857')
+        .text(format(payment.amountReceivedMinor), totX + botW - 114, y + 33, {
           width: 100,
           align: 'right',
         });
 
-      // ─── Footer ──────────────────────────────────────────────────────────────
-      const bottomY = doc.page.height - 90;
-      doc.strokeColor('#E2E8F0').lineWidth(1).moveTo(leftX, bottomY).lineTo(leftX + contentW, bottomY).stroke();
+      doc
+        .strokeColor('#CBD5E1')
+        .lineWidth(1.2)
+        .moveTo(totX + 14, y + 54)
+        .lineTo(totX + botW - 14, y + 54)
+        .stroke();
 
       doc
         .fontSize(8.5)
         .font('Helvetica-Bold')
         .fillColor('#0F172A')
-        .text(settings.receiptFooter || `Thank you for choosing ${brandName}!`, leftX, bottomY + 10, {
-          width: contentW,
-          align: 'center',
+        .text(
+          remainingDueMinor > 0 ? 'BALANCE DUE (OVERDUE)' : 'TOTAL PAID',
+          totX + 14,
+          y + 66
+        );
+      doc
+        .fontSize(12)
+        .font('Helvetica-Bold')
+        .fillColor(remainingDueMinor > 0 ? '#E11D48' : '#047857')
+        .text(
+          remainingDueMinor > 0 ? format(remainingDueMinor) : format(payment.amountReceivedMinor),
+          totX + botW - 114,
+          y + 63,
+          { width: 100, align: 'right' }
+        );
+
+      y += boxH + 14;
+
+      if (payment.remarks) {
+        doc.roundedRect(leftX, y, contentW, 24, 4).fill('#F8FAFC');
+        doc.roundedRect(leftX, y, contentW, 24, 4).stroke('#E2E8F0');
+        doc
+          .fontSize(8)
+          .font('Helvetica-Bold')
+          .fillColor('#475569')
+          .text('Notes: ', leftX + 10, y + 8, { continued: true })
+          .font('Helvetica')
+          .fillColor('#0F172A')
+          .text(payment.remarks, { width: contentW - 60, ellipsis: true });
+      }
+
+      // ─── 5. Clean Footer Sign-off ────────────────────────────────────────────
+      const bottomY = doc.page.height - 86;
+      doc.strokeColor('#CBD5E1').lineWidth(0.8).moveTo(leftX, bottomY).lineTo(leftX + contentW, bottomY).stroke();
+
+      doc
+        .fontSize(8.5)
+        .font('Helvetica-Bold')
+        .fillColor('#0F172A')
+        .text(settings.receiptFooter || `Thank you for choosing ${brandName}!`, leftX, bottomY + 12, {
+          width: contentW / 2,
         });
 
       doc
         .fontSize(7.5)
         .font('Helvetica')
         .fillColor('#64748B')
-        .text(
-          `Computer-generated official invoice issued by ${brandName} • Transaction ID: ${payment._id.toString()} • No physical signature required.`,
-          leftX,
-          bottomY + 25,
-          { width: contentW, align: 'center' }
-        );
+        .text('Computer-generated official invoice • No physical signature required.', leftX, bottomY + 25, {
+          width: contentW / 2 + 60,
+        });
+
+      doc
+        .fontSize(7)
+        .font('Helvetica')
+        .fillColor('#94A3B8')
+        .text(`Transaction Ref: ${payment._id.toString()}`, leftX + contentW / 2, bottomY + 18, {
+          width: contentW / 2,
+          align: 'right',
+        });
 
       doc.end();
     });
