@@ -27,7 +27,7 @@ export function Tooltip({
   side = 'top',
   align = 'center',
   sideOffset = 6,
-  delayDuration = 150,
+  delayDuration = 100,
   className = '',
 }: TooltipProps) {
   if (!content) return <>{children}</>;
@@ -42,7 +42,8 @@ export function Tooltip({
           side={side}
           align={align}
           sideOffset={sideOffset}
-          className={`z-50 overflow-hidden rounded-xl px-2.5 py-1 text-[11px] font-semibold text-slate-900 dark:text-[#F8FAFC] bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-xl shadow-black/25 animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-1.5 data-[side=top]:slide-in-from-bottom-1.5 data-[side=left]:slide-in-from-right-1.5 data-[side=right]:slide-in-from-left-1.5 transition-all select-none pointer-events-none ${className}`}
+          collisionPadding={12}
+          className={`z-[9999] overflow-hidden rounded-xl px-3 py-2 text-[11px] font-semibold text-slate-900 dark:text-[#F8FAFC] bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border border-cyan-500/30 dark:border-cyan-400/25 shadow-2xl shadow-black/35 select-none pointer-events-none ${className}`}
         >
           {content}
           <TooltipPrimitive.Arrow className="fill-white/95 dark:fill-slate-950/95" />

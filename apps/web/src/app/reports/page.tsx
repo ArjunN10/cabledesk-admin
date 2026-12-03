@@ -284,16 +284,47 @@ const MONTH_OPTIONS = [
 const TOOLTIP_CLASS = 'max-w-xs whitespace-normal leading-relaxed py-1.5 px-3';
 
 function InfoBadge({ tip, label }: { tip: string; label?: string }) {
+  const [pinned, setPinned] = useState(false);
+
   return (
-    <Tooltip content={tip} className={TOOLTIP_CLASS}>
-      <span
-        tabIndex={0}
-        aria-label={label || 'Metric explanation'}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-slate-400 hover:text-cyan-400 focus:text-cyan-400 transition cursor-help shrink-0 outline-none"
-      >
-        <Info className="w-3.5 h-3.5" />
-      </span>
-    </Tooltip>
+    <span
+      className="relative inline-flex items-center shrink-0"
+      onMouseLeave={() => setPinned(false)}
+    >
+      <Tooltip content={tip} className={TOOLTIP_CLASS} delayDuration={80}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setPinned((prev) => !prev);
+          }}
+          aria-label={label || 'Help details'}
+          className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/25 hover:border-cyan-400/60 transition cursor-help shrink-0 outline-none focus:ring-2 focus:ring-cyan-400/50"
+        >
+          <Info className="w-3 h-3" />
+        </button>
+      </Tooltip>
+      {pinned && (
+        <div
+          role="dialog"
+          onClick={(e) => e.stopPropagation()}
+          className="fixed sm:absolute left-4 sm:left-0 right-4 sm:right-auto top-auto sm:top-6 z-[9999] sm:w-72 rounded-2xl p-3 text-[11px] font-medium leading-relaxed text-slate-900 dark:text-slate-100 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border border-cyan-500/40 shadow-2xl shadow-black/45"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <span>{tip}</span>
+            <button
+              type="button"
+              onClick={() => setPinned(false)}
+              className="text-slate-400 hover:text-slate-800 dark:hover:text-white text-[11px] font-bold shrink-0 px-1"
+              aria-label="Close help"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -609,9 +640,14 @@ export default function ReportsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-[#F8FAFC]">
-                Financial Reports &amp; Audit Intelligence
-              </h1>
+              <Tooltip
+                content="Main Financial Reports & Audit Module: Displays Daily, Monthly, and Yearly Revenue, P&L Gains vs Losses/Leakage, Period Comparisons, Client Portfolio Status, Agent Collections, 12-Month YoY Trends, General Ledger, Cash Book, Wallet Advances, and Ageing Risk."
+                className={TOOLTIP_CLASS}
+              >
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-[#F8FAFC] cursor-help">
+                  Financial Reports &amp; Audit Intelligence
+                </h1>
+              </Tooltip>
               <Tooltip
                 content="All metrics are computed from ACID MongoDB transactions, append-only Ledger entries, MonthlyDues, Payments, and Client Wallet balances in integer minor units."
                 className={TOOLTIP_CLASS}
@@ -620,6 +656,7 @@ export default function ReportsPage() {
                   ACID Ledger Live
                 </span>
               </Tooltip>
+              <InfoBadge tip="Hover or click any (i) badge, section heading, card, tab, or column header to view what that module is for and what exact data it displays." />
             </div>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#94A3B8] mt-1 font-medium leading-relaxed">
               Daily, monthly, and yearly P&amp;L statements, cross-period variance, client/agent audit, ledger, wallet, and ageing intelligence
@@ -666,19 +703,24 @@ export default function ReportsPage() {
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(['csv', 'xlsx', 'pdf'] as const).map((fmt) => (
-                      <button
+                      <Tooltip
                         key={`col-${fmt}`}
-                        onClick={() => void triggerExport('collections', fmt)}
-                        className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
-                          fmt === 'xlsx'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : fmt === 'pdf'
-                            ? 'text-rose-500'
-                            : 'text-slate-700 dark:text-slate-300'
-                        }`}
+                        content={`Download Verified Collections report (receipts, method, client, collector, amount) in ${fmt.toUpperCase()} format.`}
+                        className={TOOLTIP_CLASS}
                       >
-                        {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
-                      </button>
+                        <button
+                          onClick={() => void triggerExport('collections', fmt)}
+                          className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
+                            fmt === 'xlsx'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : fmt === 'pdf'
+                              ? 'text-rose-500'
+                              : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
+                        </button>
+                      </Tooltip>
                     ))}
                   </div>
 
@@ -687,19 +729,24 @@ export default function ReportsPage() {
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(['csv', 'xlsx', 'pdf'] as const).map((fmt) => (
-                      <button
+                      <Tooltip
                         key={`cli-${fmt}`}
-                        onClick={() => void triggerExport('clients', fmt)}
-                        className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
-                          fmt === 'xlsx'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : fmt === 'pdf'
-                            ? 'text-rose-500'
-                            : 'text-slate-700 dark:text-slate-300'
-                        }`}
+                        content={`Download full Client Directory (code, contact, address, service/plan, status, wallet & balance) in ${fmt.toUpperCase()} format.`}
+                        className={TOOLTIP_CLASS}
                       >
-                        {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
-                      </button>
+                        <button
+                          onClick={() => void triggerExport('clients', fmt)}
+                          className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
+                            fmt === 'xlsx'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : fmt === 'pdf'
+                              ? 'text-rose-500'
+                              : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
+                        </button>
+                      </Tooltip>
                     ))}
                   </div>
 
@@ -708,19 +755,24 @@ export default function ReportsPage() {
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(['csv', 'xlsx', 'pdf'] as const).map((fmt) => (
-                      <button
+                      <Tooltip
                         key={`due-${fmt}`}
-                        onClick={() => void triggerExport('dues', fmt)}
-                        className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
-                          fmt === 'xlsx'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : fmt === 'pdf'
-                            ? 'text-rose-500'
-                            : 'text-slate-700 dark:text-slate-300'
-                        }`}
+                        content={`Download Overdue Dues Ageing report (unpaid client balances & days overdue) in ${fmt.toUpperCase()} format.`}
+                        className={TOOLTIP_CLASS}
                       >
-                        {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
-                      </button>
+                        <button
+                          onClick={() => void triggerExport('dues', fmt)}
+                          className={`p-2 rounded-xl text-center text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer ${
+                            fmt === 'xlsx'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : fmt === 'pdf'
+                              ? 'text-rose-500'
+                              : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
+                        </button>
+                      </Tooltip>
                     ))}
                   </div>
                 </div>
@@ -852,15 +904,25 @@ export default function ReportsPage() {
           {/* Card 1: Total Billed */}
           <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate">
-                Total Billed
-              </span>
-              <InfoBadge tip="Total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly view, Ledger CHARGE debits in Daily view). Includes potential billing paused by suspensions in subtext." />
+              <Tooltip
+                content="Total Billed Module: Shows total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly scope, Ledger CHARGE debits in Daily scope)."
+                className={TOOLTIP_CLASS}
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
+                  Total Billed
+                </span>
+              </Tooltip>
+              <InfoBadge tip="Total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly view, Ledger CHARGE debits in Daily view). Includes comparison vs prior period." />
             </div>
             <div>
-              <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC]">
-                <Money amountMinor={curr?.billedMinor ?? 0} />
-              </div>
+              <Tooltip
+                content="Gross subscription amount invoiced during the active audit period before waivers or adjustments."
+                className={TOOLTIP_CLASS}
+              >
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC] cursor-help inline-block">
+                  <Money amountMinor={curr?.billedMinor ?? 0} />
+                </div>
+              </Tooltip>
               <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                 {deltas && (
                   <DeltaPill
@@ -876,15 +938,25 @@ export default function ReportsPage() {
           {/* Card 2: Realized Revenue */}
           <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate">
-                Realized Collections
-              </span>
+              <Tooltip
+                content="Realized Collections Module: Shows actual verified cash, UPI, bank, and card payments collected (status = POSTED) in this period plus billing recovery %."
+                className={TOOLTIP_CLASS}
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
+                  Realized Collections
+                </span>
+              </Tooltip>
               <InfoBadge tip="Actual verified cash, UPI, bank, and card payments collected (status = POSTED) within the selected period, along with Recovery % vs billed revenue." />
             </div>
             <div>
-              <div className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                <Money amountMinor={curr?.collectedMinor ?? 0} />
-              </div>
+              <Tooltip
+                content="Confirmed cash and digital collections received inside this period, compared against the previous period."
+                className={TOOLTIP_CLASS}
+              >
+                <div className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 cursor-help inline-block">
+                  <Money amountMinor={curr?.collectedMinor ?? 0} />
+                </div>
+              </Tooltip>
               <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                 <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                   {curr?.collectionRatePercentage ?? 0}% Recovery • {curr?.receiptsCount ?? 0} receipts
@@ -903,56 +975,86 @@ export default function ReportsPage() {
           {/* Card 3: Net Cash Gain & Advance Wallet Float */}
           <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate">
-                Net Realized &amp; Wallet Float
-              </span>
+              <Tooltip
+                content="Net Realized & Wallet Float Module: Shows net verified cash after subtracting voided reversals, plus total prepaid advance credit currently held in client wallets."
+                className={TOOLTIP_CLASS}
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
+                  Net Realized &amp; Wallet Float
+                </span>
+              </Tooltip>
               <InfoBadge tip="Net Realized Cash = Verified Collections minus Voided Payment Reversals in this period. Advance Float shows total prepaid wallet credit currently held across all client accounts." />
             </div>
-            <div>
-              <div className="text-lg sm:text-2xl font-black text-cyan-600 dark:text-cyan-400">
-                <Money amountMinor={pnl?.netCashRealizedMinor ?? 0} />
+            <Tooltip
+              content="Primary value = Verified Collections minus Voided Receipts. Subtext = Prepaid client wallet float stored for upcoming bills."
+              className={TOOLTIP_CLASS}
+            >
+              <div className="cursor-help">
+                <div className="text-lg sm:text-2xl font-black text-cyan-600 dark:text-cyan-400">
+                  <Money amountMinor={pnl?.netCashRealizedMinor ?? 0} />
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-indigo-500 dark:text-indigo-300 font-semibold mt-1 truncate">
+                  Wallet Float: {formatMinor(pnl?.walletAdvanceFloatMinor ?? 0)} ({portfolio?.walletClientsCount ?? 0} clients)
+                </p>
               </div>
-              <p className="text-[10px] sm:text-[11px] text-indigo-500 dark:text-indigo-300 font-semibold mt-1 truncate">
-                Wallet Float: {formatMinor(pnl?.walletAdvanceFloatMinor ?? 0)} ({portfolio?.walletClientsCount ?? 0} clients)
-              </p>
-            </div>
+            </Tooltip>
           </div>
 
           {/* Card 4: Waivers, Voids & Paused Loss */}
           <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate">
-                Waivers, Voids &amp; Paused
-              </span>
+              <Tooltip
+                content="Waivers, Voids & Paused Loss Module: Tracks revenue conceded or reversed (Waivers + Voided Receipts + Suspension adjustments) and paused monthly tariff on suspended lines."
+                className={TOOLTIP_CLASS}
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
+                  Waivers, Voids &amp; Paused
+                </span>
+              </Tooltip>
               <InfoBadge tip="Total revenue conceded or reversed in this period: Fee Waivers granted + Voided/Reversed receipts + Suspension billing-stopped adjustments. Subtext shows monthly MRR currently paused on suspended lines." />
             </div>
-            <div>
-              <div className="text-lg sm:text-2xl font-black text-rose-500">
-                <Money amountMinor={totalLossAndConcessionMinor} />
+            <Tooltip
+              content="Primary value = Total concessions, reversals, and billing adjustments in period. Subtext = Monthly subscription value currently paused on suspended clients."
+              className={TOOLTIP_CLASS}
+            >
+              <div className="cursor-help">
+                <div className="text-lg sm:text-2xl font-black text-rose-500">
+                  <Money amountMinor={totalLossAndConcessionMinor} />
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-[#94A3B8] font-semibold mt-1 truncate">
+                  Paused MRR: {formatMinor(pnl?.suspensionPausedMonthlyMinor ?? 0)} ({pnl?.suspendedAccountsCount ?? 0} suspended)
+                </p>
               </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-[#94A3B8] font-semibold mt-1 truncate">
-                Paused MRR: {formatMinor(pnl?.suspensionPausedMonthlyMinor ?? 0)} ({pnl?.suspendedAccountsCount ?? 0} suspended)
-              </p>
-            </div>
+            </Tooltip>
           </div>
 
           {/* Card 5: Pending Receivables */}
           <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate">
-                Outstanding Pending
-              </span>
+              <Tooltip
+                content="Outstanding Pending Module: Shows live unpaid dues across all client accounts right now, plus uncollected dues belonging specifically to the selected period."
+                className={TOOLTIP_CLASS}
+              >
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
+                  Outstanding Pending
+                </span>
+              </Tooltip>
               <InfoBadge tip="Total unpaid dues across all client accounts right now (live portfolio balance), plus period-specific pending amount and number of pending accounts." />
             </div>
-            <div>
-              <div className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300">
-                <Money amountMinor={pnl?.pendingReceivablesMinor ?? 0} />
+            <Tooltip
+              content="Primary value = Total unpaid balance across the entire client database. Subtext = Pending accounts count and uncollected dues within this period."
+              className={TOOLTIP_CLASS}
+            >
+              <div className="cursor-help">
+                <div className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300">
+                  <Money amountMinor={pnl?.pendingReceivablesMinor ?? 0} />
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-amber-600 dark:text-amber-300 font-semibold mt-1 truncate">
+                  {portfolio?.pendingClientsCount ?? ageing?.totalOverdueClients ?? 0} pending •{' '}
+                  {formatMinor(curr?.outstandingPendingMinor ?? 0)} this period
+                </p>
               </div>
-              <p className="text-[10px] sm:text-[11px] text-amber-600 dark:text-amber-300 font-semibold mt-1 truncate">
-                {portfolio?.pendingClientsCount ?? ageing?.totalOverdueClients ?? 0} pending •{' '}
-                {formatMinor(curr?.outstandingPendingMinor ?? 0)} this period
-              </p>
-            </div>
+            </Tooltip>
           </div>
         </div>
 
@@ -1105,7 +1207,12 @@ export default function ReportsPage() {
                     </div>
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <span>Revenue, Gain &amp; Leakage Statement</span>
+                        <Tooltip
+                          content="Revenue, Gain & Leakage Statement Section: Explains exact cash gains, advance wallet liabilities, fee waivers, voided reversals, suspended billing pause impact, and 61+/90+ days bad-debt risk."
+                          className={TOOLTIP_CLASS}
+                        >
+                          <span className="cursor-help">Revenue, Gain &amp; Leakage Statement</span>
+                        </Tooltip>
                         <InfoBadge tip="Complete financial breakdown for the active period separating Gains (realized collections, advance float, period growth) from Losses/Leakage (waivers, voided receipts, paused suspension MRR, and bad-debt risk)." />
                       </h3>
                       <p className="text-[11px] text-slate-500">
@@ -1146,23 +1253,25 @@ export default function ReportsPage() {
                       tip: 'Live cumulative advance balance currently stored in client wallets (automatically settles upcoming bills).',
                     },
                   ].map((row) => (
-                    <div
-                      key={row.label}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.03]"
-                    >
-                      <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold">
-                        <span>{row.label}</span>
-                        <InfoBadge tip={row.tip} />
-                      </span>
-                      <span className={`font-mono font-bold ${row.tone}`}>{formatMinor(row.val)}</span>
-                    </div>
+                    <Tooltip key={row.label} content={row.tip} className={TOOLTIP_CLASS}>
+                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.03] hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition cursor-help">
+                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold">
+                          <span>{row.label}</span>
+                        </span>
+                        <span className={`font-mono font-bold ${row.tone}`}>{formatMinor(row.val)}</span>
+                      </div>
+                    </Tooltip>
                   ))}
 
                   <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.03]">
-                    <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold">
-                      <span>Period Collection Gain / Variance</span>
-                      <InfoBadge tip={`Net increase or decrease in collected receipts compared to ${prev?.label || 'previous period'}.`} />
-                    </span>
+                    <Tooltip
+                      content={`Period Collection Gain / Variance: Net increase or decrease in collected receipts compared to ${prev?.label || 'previous period'}.`}
+                      className={TOOLTIP_CLASS}
+                    >
+                      <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold cursor-help">
+                        <span>Period Collection Gain / Variance</span>
+                      </span>
+                    </Tooltip>
                     <DeltaPill
                       deltaMinor={pnl?.collectionSurplusVsPrevPeriodMinor ?? 0}
                       deltaPercent={pnl?.collectionSurplusVsPrevPeriodPercent ?? 0}
@@ -1206,16 +1315,14 @@ export default function ReportsPage() {
                       tip: 'Total unpaid balance across all active & temporarily suspended client accounts.',
                     },
                   ].map((row) => (
-                    <div
-                      key={row.label}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.03]"
-                    >
-                      <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold">
-                        <span>{row.label}</span>
-                        <InfoBadge tip={row.tip} />
-                      </span>
-                      <span className={`font-mono font-bold ${row.tone}`}>{formatMinor(row.val)}</span>
-                    </div>
+                    <Tooltip key={row.label} content={row.tip} className={TOOLTIP_CLASS}>
+                      <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.03] hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition cursor-help">
+                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold">
+                          <span>{row.label}</span>
+                        </span>
+                        <span className={`font-mono font-bold ${row.tone}`}>{formatMinor(row.val)}</span>
+                      </div>
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -1229,7 +1336,12 @@ export default function ReportsPage() {
                     </div>
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <span>Cross-Period Performance Match</span>
+                        <Tooltip
+                          content="Cross-Period Performance Match Section: Side-by-side comparison of Billed Revenue, Collections, Waivers, Voids, Wallet Deposits, Recovery %, and Receipt Volume against the immediately preceding period."
+                          className={TOOLTIP_CLASS}
+                        >
+                          <span className="cursor-help">Cross-Period Performance Match</span>
+                        </Tooltip>
                         <InfoBadge tip="Side-by-side comparison of every financial metric between the selected period and its immediate predecessor (Today vs Yesterday, This Month vs Last Month, or FY vs Prior FY)." />
                       </h3>
                       <p className="text-[11px] text-slate-500">
@@ -1315,10 +1427,11 @@ export default function ReportsPage() {
                       ].map((row) => (
                         <tr key={row.name} className="hover:bg-slate-200/30 dark:hover:bg-white/[0.03]">
                           <td className="py-2.5 pr-2 font-semibold text-slate-700 dark:text-slate-200">
-                            <span className="inline-flex items-center gap-1">
-                              <span>{row.name}</span>
-                              <InfoBadge tip={row.tip} />
-                            </span>
+                            <Tooltip content={row.tip} className={TOOLTIP_CLASS}>
+                              <span className="inline-flex items-center gap-1 cursor-help">
+                                <span>{row.name}</span>
+                              </span>
+                            </Tooltip>
                           </td>
                           <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-900 dark:text-white">
                             {row.c}
@@ -1337,12 +1450,16 @@ export default function ReportsPage() {
                         </tr>
                       ))}
 
-                      <tr>
+                      <tr className="hover:bg-slate-200/30 dark:hover:bg-white/[0.03]">
                         <td className="py-2.5 pr-2 font-semibold text-slate-700 dark:text-slate-200">
-                          <span className="inline-flex items-center gap-1">
-                            <span>Recovery Rate %</span>
-                            <InfoBadge tip="Percentage of billed dues settled via payments + waivers." />
-                          </span>
+                          <Tooltip
+                            content="Percentage of billed dues settled via payments + waivers in the period."
+                            className={TOOLTIP_CLASS}
+                          >
+                            <span className="inline-flex items-center gap-1 cursor-help">
+                              <span>Recovery Rate %</span>
+                            </span>
+                          </Tooltip>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-bold text-emerald-500">
                           {curr?.collectionRatePercentage ?? 0}%
@@ -1351,25 +1468,34 @@ export default function ReportsPage() {
                           {prev?.collectionRatePercentage ?? 0}%
                         </td>
                         <td className="py-2.5 pl-2 text-right font-mono text-xs font-bold">
-                          <span
-                            className={
-                              (deltas?.rateDeltaPoints ?? 0) >= 0
-                                ? 'text-emerald-500'
-                                : 'text-rose-500'
-                            }
+                          <Tooltip
+                            content="Change in recovery percentage points between Current and Previous period."
+                            className={TOOLTIP_CLASS}
                           >
-                            {(deltas?.rateDeltaPoints ?? 0) > 0 ? '+' : ''}
-                            {deltas?.rateDeltaPoints ?? 0} pts
-                          </span>
+                            <span
+                              className={`cursor-help ${
+                                (deltas?.rateDeltaPoints ?? 0) >= 0
+                                  ? 'text-emerald-500'
+                                  : 'text-rose-500'
+                              }`}
+                            >
+                              {(deltas?.rateDeltaPoints ?? 0) > 0 ? '+' : ''}
+                              {deltas?.rateDeltaPoints ?? 0} pts
+                            </span>
+                          </Tooltip>
                         </td>
                       </tr>
 
-                      <tr>
+                      <tr className="hover:bg-slate-200/30 dark:hover:bg-white/[0.03]">
                         <td className="py-2.5 pr-2 font-semibold text-slate-700 dark:text-slate-200">
-                          <span className="inline-flex items-center gap-1">
-                            <span>Verified Receipts</span>
-                            <InfoBadge tip="Total count of POSTED receipt transactions." />
-                          </span>
+                          <Tooltip
+                            content="Total count of POSTED receipt transactions collected in the period."
+                            className={TOOLTIP_CLASS}
+                          >
+                            <span className="inline-flex items-center gap-1 cursor-help">
+                              <span>Verified Receipts</span>
+                            </span>
+                          </Tooltip>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-bold text-cyan-500">
                           {curr?.receiptsCount ?? 0}
@@ -1378,8 +1504,15 @@ export default function ReportsPage() {
                           {prev?.receiptsCount ?? 0}
                         </td>
                         <td className="py-2.5 pl-2 text-right font-mono text-xs font-bold text-slate-400">
-                          {(deltas?.receiptsDeltaCount ?? 0) > 0 ? '+' : ''}
-                          {deltas?.receiptsDeltaCount ?? 0} tx
+                          <Tooltip
+                            content="Change in verified payment transaction volume vs previous period."
+                            className={TOOLTIP_CLASS}
+                          >
+                            <span className="cursor-help">
+                              {(deltas?.receiptsDeltaCount ?? 0) > 0 ? '+' : ''}
+                              {deltas?.receiptsDeltaCount ?? 0} tx
+                            </span>
+                          </Tooltip>
                         </td>
                       </tr>
                     </tbody>
@@ -1393,46 +1526,56 @@ export default function ReportsPage() {
               <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-cyan-500" />
-                    <span>Revenue by Service Line</span>
+                    <Tooltip
+                      content="Revenue by Service Line Section: Displays subscriber counts (active vs paused), Monthly Recurring Revenue (MRR), and period billed charges segmented across Cable TV, Broadband Internet, and Both Bundles."
+                      className={TOOLTIP_CLASS}
+                    >
+                      <span className="inline-flex items-center gap-1.5 cursor-help">
+                        <Layers className="w-4 h-4 text-cyan-500" />
+                        <span>Revenue by Service Line</span>
+                      </span>
+                    </Tooltip>
                     <InfoBadge tip="Breakdown of active vs suspended subscribers, monthly recurring value (MRR), and billed dues across Cable TV, Broadband Internet, and Combo Bundles." />
                   </h3>
                 </div>
                 <div className="space-y-3">
                   {(intel?.serviceBreakdown || []).map((svc) => (
-                    <div
+                    <Tooltip
                       key={svc.serviceType}
-                      className="p-3.5 rounded-2xl glass-card flex items-center justify-between gap-3"
+                      content={`${svc.label}: ${svc.activeClientsCount} active lines and ${svc.suspendedClientsCount} suspended lines. Monthly Recurring Potential: ${formatMinor(svc.monthlyPotentialMinor)}, Billed in selected period: ${formatMinor(svc.billedMinor)}.`}
+                      className={TOOLTIP_CLASS}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
-                          {svc.serviceType === ServiceType.CABLE_TV ? (
-                            <Tv className="w-4 h-4" />
-                          ) : svc.serviceType === ServiceType.INTERNET ? (
-                            <Wifi className="w-4 h-4" />
-                          ) : (
-                            <Zap className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                            {svc.label}
+                      <div className="p-3.5 rounded-2xl glass-card flex items-center justify-between gap-3 cursor-help">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                            {svc.serviceType === ServiceType.CABLE_TV ? (
+                              <Tv className="w-4 h-4" />
+                            ) : svc.serviceType === ServiceType.INTERNET ? (
+                              <Wifi className="w-4 h-4" />
+                            ) : (
+                              <Zap className="w-4 h-4" />
+                            )}
                           </div>
-                          <div className="text-[10px] text-slate-500">
-                            {svc.activeClientsCount} active • {svc.suspendedClientsCount} suspended
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                              {svc.label}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {svc.activeClientsCount} active • {svc.suspendedClientsCount} suspended
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-black text-slate-900 dark:text-white">
+                            {formatMinor(svc.monthlyPotentialMinor)}
+                            <span className="text-[10px] font-medium text-slate-400"> /mo MRR</span>
+                          </div>
+                          <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold">
+                            Billed: {formatMinor(svc.billedMinor)}
                           </div>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-xs font-black text-slate-900 dark:text-white">
-                          {formatMinor(svc.monthlyPotentialMinor)}
-                          <span className="text-[10px] font-medium text-slate-400"> /mo MRR</span>
-                        </div>
-                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold">
-                          Billed: {formatMinor(svc.billedMinor)}
-                        </div>
-                      </div>
-                    </div>
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -1440,8 +1583,15 @@ export default function ReportsPage() {
               <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Building className="w-4 h-4 text-indigo-500" />
-                    <span>Revenue by Provider / Carrier</span>
+                    <Tooltip
+                      content="Revenue by Provider / Carrier Section: Groups subscriptions by MSO / Broadband ISP provider (e.g., Asianet, KFON, RailWire) showing active vs paused lines and monthly tariff share."
+                      className={TOOLTIP_CLASS}
+                    >
+                      <span className="inline-flex items-center gap-1.5 cursor-help">
+                        <Building className="w-4 h-4 text-indigo-500" />
+                        <span>Revenue by Provider / Carrier</span>
+                      </span>
+                    </Tooltip>
                     <InfoBadge tip="Active vs suspended subscription counts and monthly tariff contribution grouped by each MSO / Broadband ISP provider." />
                   </h3>
                 </div>
@@ -1452,22 +1602,25 @@ export default function ReportsPage() {
                     </div>
                   ) : (
                     intel.providerBreakdown.map((p) => (
-                      <div
+                      <Tooltip
                         key={p.providerId}
-                        className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] flex items-center justify-between text-xs gap-2"
+                        content={`${p.providerName} (${p.serviceType}): ${p.activeClientsCount} active subscriptions, ${p.suspendedClientsCount} paused. Monthly tariff contribution: ${formatMinor(p.monthlyValueMinor)}.`}
+                        className={TOOLTIP_CLASS}
                       >
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 dark:text-white truncate">
-                            {p.providerName}
+                        <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] hover:bg-slate-200/60 dark:hover:bg-white/[0.06] flex items-center justify-between text-xs gap-2 transition cursor-help">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 dark:text-white truncate">
+                              {p.providerName}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {p.serviceType} • {p.activeClientsCount} active • {p.suspendedClientsCount} paused
+                            </div>
                           </div>
-                          <div className="text-[10px] text-slate-500">
-                            {p.serviceType} • {p.activeClientsCount} active • {p.suspendedClientsCount} paused
+                          <div className="font-mono font-bold text-cyan-600 dark:text-cyan-300 shrink-0">
+                            {formatMinor(p.monthlyValueMinor)}/mo
                           </div>
                         </div>
-                        <div className="font-mono font-bold text-cyan-600 dark:text-cyan-300 shrink-0">
-                          {formatMinor(p.monthlyValueMinor)}/mo
-                        </div>
-                      </div>
+                      </Tooltip>
                     ))
                   )}
                 </div>
@@ -1483,13 +1636,25 @@ export default function ReportsPage() {
             <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10">
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-cyan-500" />
-                  <span>Client Portfolio Status &amp; Billing Coverage</span>
+                  <Tooltip
+                    content="Client Portfolio Status Section: Shows exact subscriber counts across Active lines, Temporary Suspensions (Auto-Scheduled vs Manual), Permanently Barred lines, Collection Mode split, Settled vs Pending accounts, and Wallet holders."
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="inline-flex items-center gap-1.5 cursor-help">
+                      <Users className="w-4 h-4 text-cyan-500" />
+                      <span>Client Portfolio Status &amp; Billing Coverage</span>
+                    </span>
+                  </Tooltip>
                   <InfoBadge tip="Live breakdown of every registered client account across Active, Temporary Suspended (Auto-Scheduled vs Manual), Permanently Barred, Online vs Agent mode, Settled vs Pending, and Wallet holders." />
                 </h3>
-                <span className="text-xs font-bold text-cyan-600 dark:text-cyan-300">
-                  Active MRR: {formatMinor(portfolio?.activeMonthlyRecurringMinor ?? 0)}
-                </span>
+                <Tooltip
+                  content="Total Monthly Recurring Revenue generated by currently active (non-suspended) subscribers."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-xs font-bold text-cyan-600 dark:text-cyan-300 cursor-help">
+                    Active MRR: {formatMinor(portfolio?.activeMonthlyRecurringMinor ?? 0)}
+                  </span>
+                </Tooltip>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
@@ -1557,8 +1722,15 @@ export default function ReportsPage() {
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <UserCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Field Collection Agent Performance ({curr?.label})</span>
+                  <Tooltip
+                    content="Field Collection Agent Performance Section: Shows each collector's assigned clients, physical Cash vs Digital receipts gathered in the active period, comparison vs prior period, and pending dues on their roster."
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="inline-flex items-center gap-1.5 cursor-help">
+                      <UserCheck className="w-4 h-4 text-emerald-500" />
+                      <span>Field Collection Agent Performance ({curr?.label})</span>
+                    </span>
+                  </Tooltip>
                   <InfoBadge tip="Shows each active Collection Agent's assigned portfolio, cash vs digital receipts collected in the selected period, comparison vs the previous period, and pending dues on their roster." />
                 </h3>
 
@@ -1604,12 +1776,19 @@ export default function ReportsPage() {
                         intel.agentBreakdown.map((ag) => (
                           <tr key={ag.agentId} className="hover:bg-slate-200/30 dark:hover:bg-white/[0.03]">
                             <td className="py-2.5 pr-2">
-                              <div className="font-bold text-slate-900 dark:text-white">
-                                {ag.agentName}
-                              </div>
-                              <div className="text-[10px] text-slate-500">
-                                {ag.receiptsCount} receipts • Prev: {formatMinor(ag.prevCollectedMinor)}
-                              </div>
+                              <Tooltip
+                                content={`${ag.agentName}: Collected ${formatMinor(ag.collectedMinor)} across ${ag.receiptsCount} receipts (${formatMinor(ag.cashCollectedMinor)} Cash, ${formatMinor(ag.digitalCollectedMinor)} Digital). Previous period: ${formatMinor(ag.prevCollectedMinor)}.`}
+                                className={TOOLTIP_CLASS}
+                              >
+                                <div className="cursor-help">
+                                  <div className="font-bold text-slate-900 dark:text-white">
+                                    {ag.agentName}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {ag.receiptsCount} receipts • Prev: {formatMinor(ag.prevCollectedMinor)}
+                                  </div>
+                                </div>
+                              </Tooltip>
                             </td>
                             <td className="py-2.5 px-2 text-center font-mono">
                               <span className="text-emerald-500 font-bold">{ag.assignedActiveCount}</span>
@@ -1638,8 +1817,15 @@ export default function ReportsPage() {
 
               <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <PauseCircle className="w-4 h-4 text-amber-500" />
-                  <span>Suspended Accounts &amp; Auto-Schedule Watch</span>
+                  <Tooltip
+                    content="Suspended Accounts & Auto-Schedule Watch Section: Lists temporarily and permanently suspended clients whose monthly billing is currently stopped, showing paused monthly tariff and scheduled reactivation deadlines."
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="inline-flex items-center gap-1.5 cursor-help">
+                      <PauseCircle className="w-4 h-4 text-amber-500" />
+                      <span>Suspended Accounts &amp; Auto-Schedule Watch</span>
+                    </span>
+                  </Tooltip>
                   <InfoBadge tip="Lists all temporarily and permanently suspended clients whose monthly billing is currently stopped, showing their paused monthly tariff and scheduled auto-activation date if configured." />
                 </h3>
 
@@ -1650,45 +1836,48 @@ export default function ReportsPage() {
                     </div>
                   ) : (
                     portfolio.suspendedRoster.map((sc) => (
-                      <div
+                      <Tooltip
                         key={sc.clientId}
-                        className="p-3 rounded-2xl bg-amber-500/[0.06] border border-amber-500/20 flex items-center justify-between gap-3 text-xs"
+                        content={`${sc.name} (${sc.clientCode}): Status = ${sc.status}. Monthly tariff paused: ${formatMinor(sc.monthlyAmountMinor)}/mo.${sc.scheduledUntil ? ` Scheduled auto-activation: ${new Date(sc.scheduledUntil).toLocaleString('en-IN')}.` : ''}${sc.reason ? ` Reason: ${sc.reason}` : ''}`}
+                        className={TOOLTIP_CLASS}
                       >
-                        <div className="min-w-0">
-                          <Link
-                            href={`/clients/${sc.clientId}`}
-                            className="font-bold text-slate-900 dark:text-white hover:text-cyan-400 truncate block"
-                          >
-                            {sc.name}{' '}
-                            <span className="font-mono text-[10px] text-cyan-500">
-                              ({sc.clientCode})
-                            </span>
-                          </Link>
-                          <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                            {sc.status === ClientStatus.SUSPENDED_PERMANENT
-                              ? 'Permanent'
-                              : sc.scheduledUntil
-                              ? `Auto-Activates ${new Date(sc.scheduledUntil).toLocaleString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}`
-                              : 'Manual Temporary'}{' '}
-                            {sc.reason ? `• ${sc.reason}` : ''}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono font-bold text-amber-600 dark:text-amber-300">
-                            {formatMinor(sc.monthlyAmountMinor)}/mo
+                        <div className="p-3 rounded-2xl bg-amber-500/[0.06] border border-amber-500/20 flex items-center justify-between gap-3 text-xs cursor-help">
+                          <div className="min-w-0">
+                            <Link
+                              href={`/clients/${sc.clientId}`}
+                              className="font-bold text-slate-900 dark:text-white hover:text-cyan-400 truncate block"
+                            >
+                              {sc.name}{' '}
+                              <span className="font-mono text-[10px] text-cyan-500">
+                                ({sc.clientCode})
+                              </span>
+                            </Link>
+                            <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                              {sc.status === ClientStatus.SUSPENDED_PERMANENT
+                                ? 'Permanent'
+                                : sc.scheduledUntil
+                                ? `Auto-Activates ${new Date(sc.scheduledUntil).toLocaleString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}`
+                                : 'Manual Temporary'}{' '}
+                              {sc.reason ? `• ${sc.reason}` : ''}
+                            </p>
                           </div>
-                          {sc.outstandingBalanceMinor > 0 && (
-                            <div className="text-[10px] text-rose-500 font-semibold">
-                              Prior Due: {formatMinor(sc.outstandingBalanceMinor)}
+                          <div className="text-right shrink-0">
+                            <div className="font-mono font-bold text-amber-600 dark:text-amber-300">
+                              {formatMinor(sc.monthlyAmountMinor)}/mo
                             </div>
-                          )}
+                            {sc.outstandingBalanceMinor > 0 && (
+                              <div className="text-[10px] text-rose-500 font-semibold">
+                                Prior Due: {formatMinor(sc.outstandingBalanceMinor)}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      </Tooltip>
                     ))
                   )}
                 </div>
@@ -1703,11 +1892,18 @@ export default function ReportsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-white/10">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <BarChart3 className="w-4 h-4 text-cyan-500" />
-                  <span>
-                    12-Month Billing &amp; Collection Cross-Match (FY {selectedYear} vs FY{' '}
-                    {selectedYear - 1})
-                  </span>
+                  <Tooltip
+                    content={`12-Month YoY Cross-Match Section: Compares every calendar month of FY ${selectedYear} (Billed, Collected, Waived, Pending, Recovery %) directly against FY ${selectedYear - 1} collections.`}
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="inline-flex items-center gap-1.5 cursor-help">
+                      <BarChart3 className="w-4 h-4 text-cyan-500" />
+                      <span>
+                        12-Month Billing &amp; Collection Cross-Match (FY {selectedYear} vs FY{' '}
+                        {selectedYear - 1})
+                      </span>
+                    </span>
+                  </Tooltip>
                   <InfoBadge tip={`Month-by-month audit comparing FY ${selectedYear} billed, collected, waived, and pending dues directly against FY ${selectedYear - 1} collections to spot seasonal growth or leakage.`} />
                 </h3>
               </div>
@@ -1814,30 +2010,48 @@ export default function ReportsPage() {
         {/* ─── TAB 4: GENERAL LEDGER STATEMENT ─── */}
         {activeTab === 'LEDGER' && (
           <div className="rounded-3xl glass-panel p-5 overflow-hidden space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-white/10">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Tooltip
+                  content="General Ledger Section: Immutable append-only financial journal displaying every billing CHARGE, verified PAYMENT, WALLET_IN/OUT deposit/usage, WAIVER, ADJUSTMENT, and REVERSAL in the selected period."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="cursor-help">Immutable General Ledger Statement ({curr?.label})</span>
+                </Tooltip>
+                <InfoBadge tip="Double-entry append-only ledger log showing debits (invoice charges & reversals) vs credits (payments, waivers & wallet adjustments) recorded within the selected period." />
+              </h3>
+            </div>
+
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-2xl bg-slate-100/60 dark:bg-white/[0.02] border border-slate-200/70 dark:border-white/5">
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Total Debits (Charges)</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Sum of all invoice charges debited to client accounts in the selected date scope.">
+                    <span className="cursor-help">Total Debits (Charges)</span>
+                  </Tooltip>
                   <InfoBadge tip="Sum of all invoice charges debited to client accounts in the selected date scope." />
-                </span>
+                </div>
                 <div className="text-base font-black text-slate-900 dark:text-white mt-0.5 font-mono">
                   {formatMinor(ledgerSummary.totalDebitMinor)}
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Total Credits &amp; Advances</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Sum of all payments, waivers, adjustments, and wallet credits recorded in the selected scope.">
+                    <span className="cursor-help">Total Credits &amp; Advances</span>
+                  </Tooltip>
                   <InfoBadge tip="Sum of all payments, waivers, adjustments, and wallet credits recorded in the selected scope." />
-                </span>
+                </div>
                 <div className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-0.5 font-mono">
                   {formatMinor(ledgerSummary.totalCreditMinor)}
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Net Period Balance</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Debits minus Credits in this ledger slice (positive = net receivable billed; ₹0.00 = fully covered).">
+                    <span className="cursor-help">Net Period Balance</span>
+                  </Tooltip>
                   <InfoBadge tip="Debits minus Credits in this ledger slice (positive = net receivable billed; ₹0.00 = fully covered)." />
-                </span>
+                </div>
                 <div className="text-base font-black text-amber-600 dark:text-amber-300 mt-0.5 font-mono">
                   {formatMinor(
                     Math.max(0, ledgerSummary.totalDebitMinor - ledgerSummary.totalCreditMinor)
@@ -1845,10 +2059,12 @@ export default function ReportsPage() {
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Entries Loaded</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Count of immutable append-only ledger rows matching the current period filter.">
+                    <span className="cursor-help">Entries Loaded</span>
+                  </Tooltip>
                   <InfoBadge tip="Count of immutable append-only ledger rows matching the current period filter." />
-                </span>
+                </div>
                 <div className="text-base font-black text-cyan-600 dark:text-cyan-400 mt-0.5 font-mono">
                   {ledgerEntries.length} verified records
                 </div>
@@ -2044,7 +2260,12 @@ export default function ReportsPage() {
 
             <div className="rounded-3xl glass-panel p-6">
               <h3 className="text-sm font-bold text-slate-900 dark:text-[#F8FAFC] mb-4 flex items-center gap-1.5">
-                <span>Daily Receipts Flow Statement ({curr?.label})</span>
+                <Tooltip
+                  content="Daily Receipts Flow Statement Section: Lists each calendar day with recorded collections, showing transaction counts, Cash vs UPI split, and daily verified inflow."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="cursor-help">Daily Receipts Flow Statement ({curr?.label})</span>
+                </Tooltip>
                 <InfoBadge tip="Day-by-day summary of verified collections, payment method split, and total cash/digital inflow within the selected period." />
               </h3>
               <div className="space-y-3">
@@ -2054,45 +2275,48 @@ export default function ReportsPage() {
                   </div>
                 ) : (
                   cashBook.days.map((d) => (
-                    <div
+                    <Tooltip
                       key={d.date}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl glass-card gap-3"
+                      content={`${d.date}: ${d.collectionsCount} verified payment receipt(s) totaling ${formatMinor(d.totalCollectedMinor)}.${d.byMethod ? ` Cash: ${formatMinor(d.byMethod.CASH || 0)}, UPI: ${formatMinor(d.byMethod.UPI || 0)}, Bank: ${formatMinor(d.byMethod.BANK || 0)}, Card: ${formatMinor(d.byMethod.CARD || 0)}.` : ''}`}
+                      className={TOOLTIP_CLASS}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
-                          <Calendar className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <span className="font-bold text-slate-900 dark:text-[#F8FAFC] text-sm">
-                            {d.date}
-                          </span>
-                          <p className="text-[11px] text-slate-500">
-                            {d.collectionsCount} verified collection transaction
-                            {d.collectionsCount > 1 ? 's' : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        {d.byMethod && (
-                          <div className="flex items-center gap-2 text-xs">
-                            {(d.byMethod.CASH || 0) > 0 && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold">
-                                Cash: {formatMinor(d.byMethod.CASH)}
-                              </span>
-                            )}
-                            {(d.byMethod.UPI || 0) > 0 && (
-                              <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 text-[10px] font-bold">
-                                UPI: {formatMinor(d.byMethod.UPI)}
-                              </span>
-                            )}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl glass-card gap-3 cursor-help">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                            <Calendar className="w-4 h-4" />
                           </div>
-                        )}
-                        <div className="text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-base shrink-0">
-                          {formatMinor(d.totalCollectedMinor)}
+                          <div>
+                            <span className="font-bold text-slate-900 dark:text-[#F8FAFC] text-sm">
+                              {d.date}
+                            </span>
+                            <p className="text-[11px] text-slate-500">
+                              {d.collectionsCount} verified collection transaction
+                              {d.collectionsCount > 1 ? 's' : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                          {d.byMethod && (
+                            <div className="flex items-center gap-2 text-xs">
+                              {(d.byMethod.CASH || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold">
+                                  Cash: {formatMinor(d.byMethod.CASH)}
+                                </span>
+                              )}
+                              {(d.byMethod.UPI || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 text-[10px] font-bold">
+                                  UPI: {formatMinor(d.byMethod.UPI)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <div className="text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-base shrink-0">
+                            {formatMinor(d.totalCollectedMinor)}
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    </Tooltip>
                   ))
                 )}
               </div>
@@ -2103,30 +2327,51 @@ export default function ReportsPage() {
         {/* ─── TAB 6: WALLET & ADVANCE CREDITS AUDIT ─── */}
         {activeTab === 'WALLET' && (
           <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-white/10">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Tooltip
+                  content="Wallet & Advance Credits Section: Tracks prepaid deposits and payment overpayments credited to client wallets (IN) vs wallet balances automatically deducted to pay monthly bills (OUT)."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="inline-flex items-center gap-1.5 cursor-help">
+                    <Wallet className="w-4 h-4 text-indigo-500" />
+                    <span>Wallet &amp; Advance Float Statement ({curr?.label})</span>
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Tracks every prepaid wallet top-up, overpayment credit (IN), and automatic monthly bill deduction (OUT), plus total unspent customer advance float." />
+              </h3>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-100/60 dark:bg-white/[0.02] border border-slate-200/70 dark:border-white/5">
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Wallet Credits Added (IN)</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Excess payment overages and manual wallet top-ups credited to clients during this period.">
+                    <span className="cursor-help">Wallet Credits Added (IN)</span>
+                  </Tooltip>
                   <InfoBadge tip="Excess payment overages and manual wallet top-ups credited to clients during this period." />
-                </span>
+                </div>
                 <div className="text-base font-black text-emerald-500 mt-0.5 font-mono">
                   {formatMinor(walletSummary.totalInMinor)}
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Auto-Applied to Dues (OUT)</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Wallet balances consumed to automatically settle monthly bills in this period.">
+                    <span className="cursor-help">Auto-Applied to Dues (OUT)</span>
+                  </Tooltip>
                   <InfoBadge tip="Wallet balances consumed to automatically settle monthly bills in this period." />
-                </span>
+                </div>
                 <div className="text-base font-black text-cyan-500 mt-0.5 font-mono">
                   {formatMinor(walletSummary.totalOutMinor)}
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <span>Live Total Wallet Float</span>
+                <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                  <Tooltip content="Current unspent prepaid credit held across all client accounts right now.">
+                    <span className="cursor-help">Live Total Wallet Float</span>
+                  </Tooltip>
                   <InfoBadge tip="Current unspent prepaid credit held across all client accounts right now." />
-                </span>
+                </div>
                 <div className="text-base font-black text-indigo-500 mt-0.5 font-mono">
                   {formatMinor(portfolio?.totalPortfolioWalletMinor ?? 0)}
                 </div>
@@ -2297,16 +2542,26 @@ export default function ReportsPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-[#F8FAFC] flex items-center gap-1.5">
-                    <span>Overdue Accounts Ageing Inspection</span>
+                    <Tooltip
+                      content="Overdue Accounts Ageing Inspection Section: Lists active and temporarily suspended subscribers with unpaid balances, sorted to prioritize the highest/oldest overdue amounts and trigger instant WhatsApp payment reminders."
+                      className={TOOLTIP_CLASS}
+                    >
+                      <span className="cursor-help">Overdue Accounts Ageing Inspection</span>
+                    </Tooltip>
                     <InfoBadge tip="Live sorted list of active/temporarily suspended clients holding unpaid balances across all billing cycles." />
                   </h4>
                   <p className="text-xs text-slate-500">
                     Live list of all {overdueList.length} clients with outstanding balances across billing cycles
                   </p>
                 </div>
-                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20">
-                  Total Outstanding: {formatMinor(ageing?.totalOverdueMinor ?? 0)}
-                </span>
+                <Tooltip
+                  content="Aggregate unpaid balance owed by all clients currently segmented across the four ageing buckets."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20 cursor-help">
+                    Total Outstanding: {formatMinor(ageing?.totalOverdueMinor ?? 0)}
+                  </span>
+                </Tooltip>
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/10">
