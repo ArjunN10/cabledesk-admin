@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
@@ -37,6 +37,11 @@ import {
   Zap,
   Layers,
   Scale,
+  Filter,
+  RotateCcw,
+  X,
+  Check,
+  AlertTriangle,
 } from 'lucide-react';
 
 type PeriodType = 'DAILY' | 'MONTHLY' | 'YEARLY';
@@ -383,6 +388,149 @@ function toLocalDateStr(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+interface GlassSelectOption<T extends string | number> {
+  value: T;
+  label: string;
+  badge?: string | number;
+}
+
+function GlassSelect<T extends string | number>({
+  value,
+  options,
+  onChange,
+  icon,
+  placeholder,
+  tooltip,
+  className = '',
+  align = 'left',
+}: {
+  value: T;
+  options: GlassSelectOption<T>[];
+  onChange: (val: T) => void;
+  icon?: React.ReactNode;
+  placeholder?: string;
+  tooltip?: string;
+  className?: string;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const activeOpt = options.find((o) => o.value === value);
+
+  const buttonNode = (
+    <button
+      type="button"
+      onClick={() => setOpen((v) => !v)}
+      className={`w-full inline-flex items-center justify-between gap-2 px-3.5 py-2 rounded-full bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border transition text-xs font-bold cursor-pointer backdrop-blur-xl ${
+        open
+          ? 'border-cyan-400/60 ring-2 ring-cyan-400/25 text-slate-900 dark:text-white'
+          : 'border-slate-300/80 dark:border-white/15 text-slate-800 dark:text-slate-100'
+      }`}
+    >
+      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+        {icon && <span className="text-cyan-500 shrink-0">{icon}</span>}
+        <span className="truncate">{activeOpt?.label || placeholder || 'Select'}</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5 shrink-0">
+        {activeOpt?.badge !== undefined && (
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
+            {activeOpt.badge}
+          </span>
+        )}
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+            open ? 'rotate-180 text-cyan-400' : ''
+          }`}
+        />
+      </span>
+    </button>
+  );
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      {tooltip ? (
+        <Tooltip content={tooltip} className={TOOLTIP_CLASS}>
+          {buttonNode}
+        </Tooltip>
+      ) : (
+        buttonNode
+      )}
+
+      {open && (
+        <div
+          className={`absolute top-[calc(100%+6px)] ${
+            align === 'right' ? 'right-0' : 'left-0'
+          } z-50 min-w-[200px] w-full max-h-64 overflow-y-auto rounded-2xl p-1.5 bg-white/95 dark:bg-[#081b26]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-cyan-400/25 shadow-2xl shadow-black/40 space-y-0.5`}
+        >
+          {options.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-left transition cursor-pointer ${
+                  selected
+                    ? 'bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07]'
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {opt.badge !== undefined && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                      {opt.badge}
+                    </span>
+                  )}
+                  {selected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type AgeingBucketFilter = 'ALL' | '0_30' | '31_60' | '61_90' | '90_PLUS';
+
+function getLedgerTypeBadgeClass(entryType: string): string {
+  switch (entryType) {
+    case 'PAYMENT':
+      return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25';
+    case 'CHARGE':
+      return 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25';
+    case 'WALLET_IN':
+      return 'bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/25';
+    case 'WALLET_OUT':
+      return 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25';
+    case 'WAIVER':
+      return 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/25';
+    case 'ADJUSTMENT':
+      return 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25';
+    case 'REVERSAL':
+      return 'bg-rose-500/15 text-rose-500 border border-rose-500/25';
+    default:
+      return 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 border border-slate-300/60 dark:border-white/10';
+  }
+}
+
 export default function ReportsPage() {
   const router = useRouter();
   const { user, isLoading: isAuthLoading } = useAuth();
@@ -413,6 +561,13 @@ export default function ReportsPage() {
 
   // Filters & Pagination
   const [searchQuery, setSearchQuery] = useState('');
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
+  const [serviceFilter, setServiceFilter] = useState<'ALL' | ServiceType>('ALL');
+  const [providerFilter, setProviderFilter] = useState<string>('ALL');
+  const [agentFilter, setAgentFilter] = useState<string>('ALL');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<'ALL' | PaymentMethod>('ALL');
+  const [suspensionFilter, setSuspensionFilter] = useState<'ALL' | 'AUTO' | 'MANUAL' | 'PERMANENT'>('ALL');
+  const [ageingBucketFilter, setAgeingBucketFilter] = useState<AgeingBucketFilter>('ALL');
   const [entryTypeFilter, setEntryTypeFilter] = useState<string>('ALL');
   const [walletDirectionFilter, setWalletDirectionFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
   const [ledgerPage, setLedgerPage] = useState(1);
@@ -421,6 +576,47 @@ export default function ReportsPage() {
   const [walletPageSize, setWalletPageSize] = useState(10);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  const resetAllFilters = useCallback(() => {
+    setSearchQuery('');
+    setServiceFilter('ALL');
+    setProviderFilter('ALL');
+    setAgentFilter('ALL');
+    setPaymentMethodFilter('ALL');
+    setSuspensionFilter('ALL');
+    setAgeingBucketFilter('ALL');
+    setEntryTypeFilter('ALL');
+    setWalletDirectionFilter('ALL');
+    setLedgerPage(1);
+    setWalletPage(1);
+  }, []);
+
+  const applyQuickPreset = useCallback((preset: 'today' | 'yesterday' | 'this_month' | 'last_month' | 'this_year') => {
+    const today = new Date();
+    if (preset === 'today') {
+      setPeriodType('DAILY');
+      setSelectedDate(toLocalDateStr(today));
+    } else if (preset === 'yesterday') {
+      const yest = new Date(today);
+      yest.setDate(today.getDate() - 1);
+      setPeriodType('DAILY');
+      setSelectedDate(toLocalDateStr(yest));
+    } else if (preset === 'this_month') {
+      setPeriodType('MONTHLY');
+      setSelectedYear(today.getFullYear());
+      setSelectedMonth(today.getMonth() + 1);
+    } else if (preset === 'last_month') {
+      const lm = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      setPeriodType('MONTHLY');
+      setSelectedYear(lm.getFullYear());
+      setSelectedMonth(lm.getMonth() + 1);
+    } else {
+      setPeriodType('YEARLY');
+      setSelectedYear(today.getFullYear());
+    }
+    setLedgerPage(1);
+    setWalletPage(1);
+  }, []);
 
   useEffect(() => {
     if (!isAuthLoading && !user) {
@@ -528,10 +724,27 @@ export default function ReportsPage() {
     }
   }, [user, fetchReports]);
 
+  const ledgerTypeCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      ALL: ledgerEntries.length,
+      CHARGE: 0,
+      PAYMENT: 0,
+      WALLET_IN: 0,
+      WALLET_OUT: 0,
+      WAIVER: 0,
+      ADJUSTMENT: 0,
+      REVERSAL: 0,
+    };
+    for (const item of ledgerEntries) {
+      counts[item.entryType] = (counts[item.entryType] || 0) + 1;
+    }
+    return counts;
+  }, [ledgerEntries]);
+
   const filteredLedger = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return ledgerEntries.filter((item) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (q) {
         const clientName = item.clientId?.name?.toLowerCase() || '';
         const clientCode = item.clientId?.clientCode?.toLowerCase() || '';
         const desc = item.description?.toLowerCase() || '';
@@ -548,24 +761,170 @@ export default function ReportsPage() {
       if (entryTypeFilter !== 'ALL' && item.entryType !== entryTypeFilter) {
         return false;
       }
+      if (paymentMethodFilter !== 'ALL') {
+        const descUpper = item.description?.toUpperCase() || '';
+        const methodMatch =
+          paymentMethodFilter === PaymentMethod.BANK
+            ? descUpper.includes('BANK') || descUpper.includes('NEFT') || descUpper.includes('IMPS')
+            : descUpper.includes(paymentMethodFilter);
+        if (item.entryType === 'PAYMENT' && !methodMatch) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [ledgerEntries, searchQuery, entryTypeFilter]);
+  }, [ledgerEntries, searchQuery, entryTypeFilter, paymentMethodFilter]);
 
   const paginatedLedger = useMemo(() => {
     const start = (ledgerPage - 1) * ledgerPageSize;
     return filteredLedger.slice(start, start + ledgerPageSize);
   }, [filteredLedger, ledgerPage, ledgerPageSize]);
 
+  const walletCounts = useMemo(() => {
+    let inCount = 0;
+    let outCount = 0;
+    for (const tx of walletTxs) {
+      if (tx.direction === 'IN') inCount++;
+      else outCount++;
+    }
+    return { all: walletTxs.length, inCount, outCount };
+  }, [walletTxs]);
+
   const filteredWallet = useMemo(() => {
-    if (walletDirectionFilter === 'ALL') return walletTxs;
-    return walletTxs.filter((tx) => tx.direction === walletDirectionFilter);
-  }, [walletTxs, walletDirectionFilter]);
+    const q = searchQuery.toLowerCase().trim();
+    return walletTxs.filter((tx) => {
+      if (walletDirectionFilter !== 'ALL' && tx.direction !== walletDirectionFilter) {
+        return false;
+      }
+      if (q) {
+        const name = tx.clientId?.name?.toLowerCase() || '';
+        const code = tx.clientId?.clientCode?.toLowerCase() || '';
+        const note = tx.note?.toLowerCase() || '';
+        const type = tx.type?.toLowerCase() || '';
+        if (!name.includes(q) && !code.includes(q) && !note.includes(q) && !type.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [walletTxs, walletDirectionFilter, searchQuery]);
 
   const paginatedWallet = useMemo(() => {
     const start = (walletPage - 1) * walletPageSize;
     return filteredWallet.slice(start, start + walletPageSize);
   }, [filteredWallet, walletPage, walletPageSize]);
+
+  const filteredServices = useMemo(() => {
+    return (intel?.serviceBreakdown || []).filter((svc) => {
+      if (serviceFilter !== 'ALL' && svc.serviceType !== serviceFilter) return false;
+      if (searchQuery.trim() && !svc.label.toLowerCase().includes(searchQuery.toLowerCase().trim())) {
+        return false;
+      }
+      return true;
+    });
+  }, [intel?.serviceBreakdown, serviceFilter, searchQuery]);
+
+  const filteredProviders = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return (intel?.providerBreakdown || []).filter((p) => {
+      if (serviceFilter !== 'ALL' && p.serviceType !== serviceFilter) return false;
+      if (providerFilter !== 'ALL' && p.providerId !== providerFilter) return false;
+      if (q && !p.providerName.toLowerCase().includes(q) && !p.serviceType.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [intel?.providerBreakdown, serviceFilter, providerFilter, searchQuery]);
+
+  const filteredAgents = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return (intel?.agentBreakdown || []).filter((ag) => {
+      if (agentFilter !== 'ALL' && ag.agentId !== agentFilter) return false;
+      if (q && !ag.agentName.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [intel?.agentBreakdown, agentFilter, searchQuery]);
+
+  const filteredSuspended = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return (intel?.clientPortfolio?.suspendedRoster || []).filter((sc) => {
+      if (suspensionFilter === 'PERMANENT' && sc.status !== ClientStatus.SUSPENDED_PERMANENT) {
+        return false;
+      }
+      if (
+        suspensionFilter === 'AUTO' &&
+        (sc.status !== ClientStatus.SUSPENDED_TEMPORARY || !sc.scheduledUntil)
+      ) {
+        return false;
+      }
+      if (
+        suspensionFilter === 'MANUAL' &&
+        (sc.status !== ClientStatus.SUSPENDED_TEMPORARY || Boolean(sc.scheduledUntil))
+      ) {
+        return false;
+      }
+      if (
+        q &&
+        !sc.name.toLowerCase().includes(q) &&
+        !sc.clientCode.toLowerCase().includes(q) &&
+        !(sc.reason || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [intel?.clientPortfolio?.suspendedRoster, suspensionFilter, searchQuery]);
+
+  const filteredCashDays = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return (cashBook?.days || []).filter((d) => {
+      if (q && !d.date.includes(q)) return false;
+      if (paymentMethodFilter !== 'ALL') {
+        const amt = d.byMethod?.[paymentMethodFilter] || 0;
+        if (amt <= 0) return false;
+      }
+      return true;
+    });
+  }, [cashBook?.days, searchQuery, paymentMethodFilter]);
+
+  const filteredOverdueList = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return overdueList.filter((c) => {
+      if (ageingBucketFilter === '0_30' && c.daysOverdue > 30) return false;
+      if (ageingBucketFilter === '31_60' && (c.daysOverdue <= 30 || c.daysOverdue > 60)) return false;
+      if (ageingBucketFilter === '61_90' && (c.daysOverdue <= 60 || c.daysOverdue > 90)) return false;
+      if (ageingBucketFilter === '90_PLUS' && c.daysOverdue <= 90) return false;
+      if (q) {
+        const hay = `${c.name} ${c.clientCode} ${c.phone} ${c.address || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [overdueList, ageingBucketFilter, searchQuery]);
+
+  const activeFiltersCount = useMemo(() => {
+    let count = 0;
+    if (searchQuery.trim()) count++;
+    if (serviceFilter !== 'ALL') count++;
+    if (providerFilter !== 'ALL') count++;
+    if (agentFilter !== 'ALL') count++;
+    if (paymentMethodFilter !== 'ALL') count++;
+    if (suspensionFilter !== 'ALL') count++;
+    if (ageingBucketFilter !== 'ALL') count++;
+    if (entryTypeFilter !== 'ALL') count++;
+    if (walletDirectionFilter !== 'ALL') count++;
+    return count;
+  }, [
+    searchQuery,
+    serviceFilter,
+    providerFilter,
+    agentFilter,
+    paymentMethodFilter,
+    suspensionFilter,
+    ageingBucketFilter,
+    entryTypeFilter,
+    walletDirectionFilter,
+  ]);
 
   const triggerExport = async (
     reportType: 'clients' | 'collections' | 'dues',
@@ -781,145 +1140,453 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* ─── Audit Period Selector & Cross-Match Control Strip ─── */}
-        <div className="rounded-3xl glass-panel p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-cyan-500" />
-              <span>Audit Scope</span>
-              <InfoBadge tip="Switch between Daily (single day vs yesterday), Monthly (selected month vs previous month), and Yearly (full FY vs previous FY) financial audits." />
-            </span>
+        {/* ─── Standard Advanced Audit Scope, Search & Multi-Dimension Filters Bar ─── */}
+        <div className="rounded-3xl glass-panel p-4 space-y-3">
+          {/* Row 1: Audit Scope + Quick Presets + Period Pickers */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-cyan-500" />
+                <span>Audit Scope</span>
+                <InfoBadge tip="Switch between Daily (single day vs yesterday), Monthly (selected month vs previous month), and Yearly (full FY vs previous FY) financial audits." />
+              </span>
 
-            <div className="inline-flex items-center rounded-full bg-slate-200/60 dark:bg-white/[0.04] border border-slate-300/70 dark:border-white/10 p-0.5">
-              {(
-                [
-                  {
-                    id: 'DAILY',
-                    label: 'Daily',
-                    tip: 'Audits all charges, verified receipts, voids, and wallet flows on the selected calendar day compared against the previous day.',
-                  },
-                  {
-                    id: 'MONTHLY',
-                    label: 'Monthly',
-                    tip: 'Audits monthly billed cycles, realized collections, waivers, suspensions, and recovery rate compared against the previous month.',
-                  },
-                  {
-                    id: 'YEARLY',
-                    label: 'Yearly',
-                    tip: 'Audits the entire selected calendar year including all 12-month YoY cross-matching against the prior year.',
-                  },
-                ] as const
-              ).map((opt) => (
-                <Tooltip key={opt.id} content={opt.tip} className={TOOLTIP_CLASS}>
-                  <button
-                    type="button"
-                    onClick={() => setPeriodType(opt.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                      periodType === opt.id
-                        ? 'glass-pill-active'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
+              <div className="inline-flex items-center rounded-full bg-slate-200/70 dark:bg-white/[0.04] border border-slate-300/80 dark:border-white/10 p-0.5">
+                {(
+                  [
+                    {
+                      id: 'DAILY',
+                      label: 'Daily',
+                      tip: 'Audits all charges, verified receipts, voids, and wallet flows on the selected calendar day compared against the previous day.',
+                    },
+                    {
+                      id: 'MONTHLY',
+                      label: 'Monthly',
+                      tip: 'Audits monthly billed cycles, realized collections, waivers, suspensions, and recovery rate compared against the previous month.',
+                    },
+                    {
+                      id: 'YEARLY',
+                      label: 'Yearly',
+                      tip: 'Audits the entire selected calendar year including all 12-month YoY cross-matching against the prior year.',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <Tooltip key={opt.id} content={opt.tip} className={TOOLTIP_CLASS}>
+                    <button
+                      type="button"
+                      onClick={() => setPeriodType(opt.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                        periodType === opt.id
+                          ? 'glass-pill-active'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+
+              {/* Quick Period Presets */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: 'this_month', label: 'This Month' },
+                    { id: 'last_month', label: 'Last Month' },
+                    { id: 'this_year', label: `FY ${now.getFullYear()}` },
+                  ] as const
+                ).map((preset) => (
+                  <Tooltip
+                    key={preset.id}
+                    content={`Quickly jump audit scope & period to ${preset.label}.`}
+                    className={TOOLTIP_CLASS}
                   >
-                    {opt.label}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickPreset(preset.id)}
+                      className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/60 dark:bg-white/[0.04] hover:bg-cyan-500/15 hover:text-cyan-600 dark:hover:text-cyan-300 border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {periodType === 'DAILY' && (
+                <Tooltip
+                  content="Select the specific day to inspect daily receipts, cash/UPI breakdown, ledger entries, and compare against Yesterday."
+                  className={TOOLTIP_CLASS}
+                >
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                    className="px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-white/[0.06] border border-slate-300/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer backdrop-blur-xl"
+                  />
                 </Tooltip>
-              ))}
+              )}
+
+              {periodType === 'MONTHLY' && (
+                <GlassSelect
+                  value={selectedMonth}
+                  onChange={(m) => setSelectedMonth(m)}
+                  options={MONTH_OPTIONS.map((mName, idx) => ({
+                    value: idx + 1,
+                    label: mName,
+                  }))}
+                  icon={<Calendar className="w-3.5 h-3.5" />}
+                  tooltip="Select billing month to inspect invoices, realizations, and month-over-month delta against the prior month."
+                  className="w-40"
+                />
+              )}
+
+              {(periodType === 'MONTHLY' || periodType === 'YEARLY') && (
+                <GlassSelect
+                  value={selectedYear}
+                  onChange={(y) => setSelectedYear(y)}
+                  options={yearChoices.map((y) => ({
+                    value: y,
+                    label: `FY ${y}`,
+                  }))}
+                  tooltip="Select calendar year for Monthly/Yearly audit and 12-Month YoY comparison."
+                  className="w-32"
+                  align="right"
+                />
+              )}
+
+              {curr && prev && (
+                <Tooltip
+                  content={`Cross-matching "${curr.label}" against baseline "${prev.label}" (${intel?.timezone || 'Asia/Kolkata'}).`}
+                  className={TOOLTIP_CLASS}
+                >
+                  <span
+                    tabIndex={0}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-bold cursor-help"
+                  >
+                    <ArrowRightLeft className="w-3 h-3" />
+                    <span>
+                      {curr.label} vs {prev.label}
+                    </span>
+                  </span>
+                </Tooltip>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {periodType === 'DAILY' && (
-              <Tooltip
-                content="Select the specific day to inspect daily receipts, cash/UPI breakdown, ledger entries, and compare against Yesterday."
-                className={TOOLTIP_CLASS}
-              >
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                  className="px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer"
-                />
-              </Tooltip>
-            )}
-
-            {periodType === 'MONTHLY' && (
-              <Tooltip
-                content="Select billing month to inspect invoices, realizations, and month-over-month delta against the prior month."
-                className={TOOLTIP_CLASS}
-              >
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(parseInt(e.target.value, 10))}
-                  className="px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer"
+          {/* Row 2: Global Search + Advanced Filters Drawer Toggle */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setLedgerPage(1);
+                  setWalletPage(1);
+                }}
+                placeholder="Search client name, CL-code, receipt no, provider, or agent across reports..."
+                className="w-full pl-10 pr-8 py-2 rounded-full bg-white/80 dark:bg-slate-950/70 border border-slate-300/80 dark:border-white/15 text-xs sm:text-sm text-slate-900 dark:text-[#F8FAFC] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setLedgerPage(1);
+                    setWalletPage(1);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
+                  aria-label="Clear search"
                 >
-                  {MONTH_OPTIONS.map((mName, idx) => (
-                    <option key={mName} value={idx + 1}>
-                      {mName}
-                    </option>
-                  ))}
-                </select>
-              </Tooltip>
-            )}
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-            {(periodType === 'MONTHLY' || periodType === 'YEARLY') && (
+            <div className="flex items-center gap-2 shrink-0">
               <Tooltip
-                content="Select calendar year for Monthly/Yearly audit and 12-Month YoY comparison."
+                content="Open multi-dimension filters for Service Line, Provider / Carrier, Collection Agent, Payment Mode, Suspended Accounts, and Overdue Ageing Buckets."
                 className={TOOLTIP_CLASS}
               >
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
-                  className="px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer"
+                <button
+                  type="button"
+                  onClick={() => setIsFilterPanelOpen((prev) => !prev)}
+                  className={`px-4 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer border whitespace-nowrap ${
+                    isFilterPanelOpen || activeFiltersCount > 0
+                      ? 'bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 border-cyan-500/50 text-cyan-600 dark:text-cyan-300 shadow-sm shadow-cyan-500/10'
+                      : 'bg-white/80 dark:bg-white/[0.05] border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:border-cyan-400/40'
+                  }`}
                 >
-                  {yearChoices.map((y) => (
-                    <option key={y} value={y}>
-                      FY {y}
-                    </option>
-                  ))}
-                </select>
+                  <Filter className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Advanced Filters</span>
+                  {activeFiltersCount > 0 && (
+                    <span className="w-4 h-4 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
+                      {activeFiltersCount}
+                    </span>
+                  )}
+                </button>
               </Tooltip>
-            )}
 
-            {curr && prev && (
-              <Tooltip
-                content={`Cross-matching "${curr.label}" against baseline "${prev.label}" (${intel?.timezone || 'Asia/Kolkata'}).`}
-                className={TOOLTIP_CLASS}
-              >
-                <span
-                  tabIndex={0}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25 text-[11px] font-bold cursor-help"
-                >
-                  <ArrowRightLeft className="w-3 h-3" />
-                  <span>
-                    {curr.label} vs {prev.label}
-                  </span>
-                </span>
-              </Tooltip>
-            )}
+              {activeFiltersCount > 0 && (
+                <Tooltip content="Clear all active report filters and restore full view." className={TOOLTIP_CLASS}>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-3 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 border border-rose-500/30 transition cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
+
+          {/* Expandable Multi-Dimension Filters Drawer */}
+          {isFilterPanelOpen && (
+            <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <GlassSelect
+                value={serviceFilter}
+                onChange={(v) => setServiceFilter(v)}
+                options={[
+                  { value: 'ALL', label: 'All Services', badge: intel?.serviceBreakdown?.length ?? 3 },
+                  {
+                    value: ServiceType.CABLE_TV,
+                    label: 'Cable TV',
+                    badge:
+                      intel?.serviceBreakdown?.find((s) => s.serviceType === ServiceType.CABLE_TV)
+                        ?.activeClientsCount ?? 0,
+                  },
+                  {
+                    value: ServiceType.INTERNET,
+                    label: 'Broadband Internet',
+                    badge:
+                      intel?.serviceBreakdown?.find((s) => s.serviceType === ServiceType.INTERNET)
+                        ?.activeClientsCount ?? 0,
+                  },
+                  {
+                    value: ServiceType.BOTH_BUNDLE,
+                    label: 'Both Bundle',
+                    badge:
+                      intel?.serviceBreakdown?.find((s) => s.serviceType === ServiceType.BOTH_BUNDLE)
+                        ?.activeClientsCount ?? 0,
+                  },
+                ]}
+                icon={<Layers className="w-3.5 h-3.5" />}
+                tooltip="Filter Service & Provider breakdowns by service line category."
+              />
+
+              <GlassSelect
+                value={providerFilter}
+                onChange={(v) => setProviderFilter(v)}
+                options={[
+                  {
+                    value: 'ALL',
+                    label: 'All Providers',
+                    badge: intel?.providerBreakdown?.length ?? 0,
+                  },
+                  ...(intel?.providerBreakdown || []).map((p) => ({
+                    value: p.providerId,
+                    label: p.providerName,
+                    badge: p.activeClientsCount,
+                  })),
+                ]}
+                icon={<Building className="w-3.5 h-3.5" />}
+                tooltip="Focus on a specific Cable MSO or Broadband ISP carrier."
+              />
+
+              <GlassSelect
+                value={agentFilter}
+                onChange={(v) => setAgentFilter(v)}
+                options={[
+                  {
+                    value: 'ALL',
+                    label: 'All Agents',
+                    badge: intel?.agentBreakdown?.length ?? 0,
+                  },
+                  ...(intel?.agentBreakdown || []).map((ag) => ({
+                    value: ag.agentId,
+                    label: ag.agentName,
+                    badge: ag.receiptsCount,
+                  })),
+                ]}
+                icon={<UserCheck className="w-3.5 h-3.5" />}
+                tooltip="Filter Field Collection Agent leaderboard & stats."
+              />
+
+              <GlassSelect
+                value={paymentMethodFilter}
+                onChange={(v) => {
+                  setPaymentMethodFilter(v);
+                  setLedgerPage(1);
+                }}
+                options={[
+                  {
+                    value: 'ALL',
+                    label: 'All Payment Modes',
+                    badge: curr?.receiptsCount ?? 0,
+                  },
+                  ...(intel?.paymentMethods || []).map((pm) => ({
+                    value: pm.method,
+                    label:
+                      pm.method === PaymentMethod.BANK
+                        ? 'Bank / NEFT'
+                        : pm.method === PaymentMethod.CARD
+                        ? 'POS / Card'
+                        : pm.method,
+                    badge: pm.currentCount,
+                  })),
+                ]}
+                icon={<CreditCard className="w-3.5 h-3.5" />}
+                tooltip="Filter Cash Book & Payment Ledger entries by collection channel."
+              />
+
+              <GlassSelect
+                value={ageingBucketFilter}
+                onChange={(v) => setAgeingBucketFilter(v)}
+                options={[
+                  { value: 'ALL', label: 'All Ageing Tiers', badge: overdueList.length },
+                  { value: '0_30', label: '0–30 Days', badge: ageing?.current_0_30?.count ?? 0 },
+                  { value: '31_60', label: '31–60 Days', badge: ageing?.days_31_60?.count ?? 0 },
+                  { value: '61_90', label: '61–90 Days', badge: ageing?.days_61_90?.count ?? 0 },
+                  { value: '90_PLUS', label: '90+ Critical', badge: ageing?.days_90_plus?.count ?? 0 },
+                ]}
+                icon={<AlertTriangle className="w-3.5 h-3.5" />}
+                tooltip="Filter Overdue Accounts table by overdue severity bucket."
+                align="right"
+              />
+            </div>
+          )}
+
+          {/* Active Filters Chips Strip */}
+          {activeFiltersCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px]">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-1">
+                Active:
+              </span>
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Search: &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {serviceFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setServiceFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Service: {serviceFilter}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {providerFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setProviderFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold cursor-pointer"
+                >
+                  <span>
+                    Provider:{' '}
+                    {intel?.providerBreakdown?.find((p) => p.providerId === providerFilter)
+                      ?.providerName || providerFilter}
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {agentFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setAgentFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
+                >
+                  <span>
+                    Agent:{' '}
+                    {intel?.agentBreakdown?.find((a) => a.agentId === agentFilter)?.agentName ||
+                      agentFilter}
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {paymentMethodFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethodFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Mode: {paymentMethodFilter}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {ageingBucketFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setAgeingBucketFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Ageing: {ageingBucketFilter.replace('_', '–')}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {entryTypeFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setEntryTypeFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Ledger: {entryTypeFilter}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {walletDirectionFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setWalletDirectionFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 font-semibold cursor-pointer"
+                >
+                  <span>Wallet: {walletDirectionFilter}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* ─── 5 Executive KPI Cards with Full Formula & Comparison Tooltips ─── */}
+        {/* ─── 5 Executive KPI Cards with Distinct Semantic Coloring & Icon Wells ─── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           {/* Card 1: Total Billed */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between gap-1">
-              <Tooltip
-                content="Total Billed Module: Shows total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly scope, Ledger CHARGE debits in Daily scope)."
-                className={TOOLTIP_CLASS}
-              >
-                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
-                  Total Billed
-                </span>
-              </Tooltip>
-              <InfoBadge tip="Total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly view, Ledger CHARGE debits in Daily view). Includes comparison vs prior period." />
+          <div className="p-4 sm:p-5 rounded-3xl glass-card border-t-2 border-t-cyan-500/60 bg-gradient-to-br from-cyan-500/[0.06] via-transparent to-transparent flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Tooltip
+                  content="Total Billed Module: Shows total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly scope, Ledger CHARGE debits in Daily scope)."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 truncate cursor-help">
+                    Total Billed
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Total subscription invoice charges generated in the selected period (MonthlyDues in Monthly/Yearly view, Ledger CHARGE debits in Daily view). Includes comparison vs prior period." />
+              </div>
+              <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                <BarChart3 className="w-3.5 h-3.5" />
+              </div>
             </div>
             <div>
               <Tooltip
                 content="Gross subscription amount invoiced during the active audit period before waivers or adjustments."
                 className={TOOLTIP_CLASS}
               >
-                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC] cursor-help inline-block">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-[#F8FAFC] cursor-help inline-block font-mono">
                   <Money amountMinor={curr?.billedMinor ?? 0} />
                 </div>
               </Tooltip>
@@ -936,24 +1603,29 @@ export default function ReportsPage() {
           </div>
 
           {/* Card 2: Realized Revenue */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between gap-1">
-              <Tooltip
-                content="Realized Collections Module: Shows actual verified cash, UPI, bank, and card payments collected (status = POSTED) in this period plus billing recovery %."
-                className={TOOLTIP_CLASS}
-              >
-                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
-                  Realized Collections
-                </span>
-              </Tooltip>
-              <InfoBadge tip="Actual verified cash, UPI, bank, and card payments collected (status = POSTED) within the selected period, along with Recovery % vs billed revenue." />
+          <div className="p-4 sm:p-5 rounded-3xl glass-card border-t-2 border-t-emerald-500/60 bg-gradient-to-br from-emerald-500/[0.06] via-transparent to-transparent flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Tooltip
+                  content="Realized Collections Module: Shows actual verified cash, UPI, bank, and card payments collected (status = POSTED) in this period plus billing recovery %."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 truncate cursor-help">
+                    Realized Collections
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Actual verified cash, UPI, bank, and card payments collected (status = POSTED) within the selected period, along with Recovery % vs billed revenue." />
+              </div>
+              <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-emerald-500 shrink-0">
+                <TrendingUp className="w-3.5 h-3.5" />
+              </div>
             </div>
             <div>
               <Tooltip
                 content="Confirmed cash and digital collections received inside this period, compared against the previous period."
                 className={TOOLTIP_CLASS}
               >
-                <div className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 cursor-help inline-block">
+                <div className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 cursor-help inline-block font-mono">
                   <Money amountMinor={curr?.collectedMinor ?? 0} />
                 </div>
               </Tooltip>
@@ -973,24 +1645,29 @@ export default function ReportsPage() {
           </div>
 
           {/* Card 3: Net Cash Gain & Advance Wallet Float */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between gap-1">
-              <Tooltip
-                content="Net Realized & Wallet Float Module: Shows net verified cash after subtracting voided reversals, plus total prepaid advance credit currently held in client wallets."
-                className={TOOLTIP_CLASS}
-              >
-                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
-                  Net Realized &amp; Wallet Float
-                </span>
-              </Tooltip>
-              <InfoBadge tip="Net Realized Cash = Verified Collections minus Voided Payment Reversals in this period. Advance Float shows total prepaid wallet credit currently held across all client accounts." />
+          <div className="p-4 sm:p-5 rounded-3xl glass-card border-t-2 border-t-indigo-500/60 bg-gradient-to-br from-indigo-500/[0.06] via-transparent to-transparent flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Tooltip
+                  content="Net Realized & Wallet Float Module: Shows net verified cash after subtracting voided reversals, plus total prepaid advance credit currently held in client wallets."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 truncate cursor-help">
+                    Net Realized &amp; Wallet
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Net Realized Cash = Verified Collections minus Voided Payment Reversals in this period. Advance Float shows total prepaid wallet credit currently held across all client accounts." />
+              </div>
+              <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-indigo-400 shrink-0">
+                <Wallet className="w-3.5 h-3.5" />
+              </div>
             </div>
             <Tooltip
               content="Primary value = Verified Collections minus Voided Receipts. Subtext = Prepaid client wallet float stored for upcoming bills."
               className={TOOLTIP_CLASS}
             >
               <div className="cursor-help">
-                <div className="text-lg sm:text-2xl font-black text-cyan-600 dark:text-cyan-400">
+                <div className="text-lg sm:text-2xl font-black text-cyan-600 dark:text-cyan-400 font-mono">
                   <Money amountMinor={pnl?.netCashRealizedMinor ?? 0} />
                 </div>
                 <p className="text-[10px] sm:text-[11px] text-indigo-500 dark:text-indigo-300 font-semibold mt-1 truncate">
@@ -1001,27 +1678,32 @@ export default function ReportsPage() {
           </div>
 
           {/* Card 4: Waivers, Voids & Paused Loss */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between gap-1">
-              <Tooltip
-                content="Waivers, Voids & Paused Loss Module: Tracks revenue conceded or reversed (Waivers + Voided Receipts + Suspension adjustments) and paused monthly tariff on suspended lines."
-                className={TOOLTIP_CLASS}
-              >
-                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
-                  Waivers, Voids &amp; Paused
-                </span>
-              </Tooltip>
-              <InfoBadge tip="Total revenue conceded or reversed in this period: Fee Waivers granted + Voided/Reversed receipts + Suspension billing-stopped adjustments. Subtext shows monthly MRR currently paused on suspended lines." />
+          <div className="p-4 sm:p-5 rounded-3xl glass-card border-t-2 border-t-rose-500/60 bg-gradient-to-br from-rose-500/[0.06] via-transparent to-transparent flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Tooltip
+                  content="Waivers, Voids & Paused Loss Module: Tracks revenue conceded or reversed (Waivers + Voided Receipts + Suspension adjustments) and paused monthly tariff on suspended lines."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 truncate cursor-help">
+                    Waivers, Voids &amp; Paused
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Total revenue conceded or reversed in this period: Fee Waivers granted + Voided/Reversed receipts + Suspension billing-stopped adjustments. Subtext shows monthly MRR currently paused on suspended lines." />
+              </div>
+              <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-rose-500 shrink-0">
+                <PauseCircle className="w-3.5 h-3.5" />
+              </div>
             </div>
             <Tooltip
               content="Primary value = Total concessions, reversals, and billing adjustments in period. Subtext = Monthly subscription value currently paused on suspended clients."
               className={TOOLTIP_CLASS}
             >
               <div className="cursor-help">
-                <div className="text-lg sm:text-2xl font-black text-rose-500">
+                <div className="text-lg sm:text-2xl font-black text-rose-500 font-mono">
                   <Money amountMinor={totalLossAndConcessionMinor} />
                 </div>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-[#94A3B8] font-semibold mt-1 truncate">
+                <p className="text-[10px] sm:text-[11px] text-rose-400/90 dark:text-rose-300/80 font-semibold mt-1 truncate">
                   Paused MRR: {formatMinor(pnl?.suspensionPausedMonthlyMinor ?? 0)} ({pnl?.suspendedAccountsCount ?? 0} suspended)
                 </p>
               </div>
@@ -1029,24 +1711,29 @@ export default function ReportsPage() {
           </div>
 
           {/* Card 5: Pending Receivables */}
-          <div className="p-4 sm:p-5 rounded-3xl glass-card flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between gap-1">
-              <Tooltip
-                content="Outstanding Pending Module: Shows live unpaid dues across all client accounts right now, plus uncollected dues belonging specifically to the selected period."
-                className={TOOLTIP_CLASS}
-              >
-                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-[#94A3B8] truncate cursor-help">
-                  Outstanding Pending
-                </span>
-              </Tooltip>
-              <InfoBadge tip="Total unpaid dues across all client accounts right now (live portfolio balance), plus period-specific pending amount and number of pending accounts." />
+          <div className="p-4 sm:p-5 rounded-3xl glass-card border-t-2 border-t-amber-500/60 bg-gradient-to-br from-amber-500/[0.06] via-transparent to-transparent flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Tooltip
+                  content="Outstanding Pending Module: Shows live unpaid dues across all client accounts right now, plus uncollected dues belonging specifically to the selected period."
+                  className={TOOLTIP_CLASS}
+                >
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 truncate cursor-help">
+                    Outstanding Pending
+                  </span>
+                </Tooltip>
+                <InfoBadge tip="Total unpaid dues across all client accounts right now (live portfolio balance), plus period-specific pending amount and number of pending accounts." />
+              </div>
+              <div className="w-7 h-7 rounded-xl glass-icon-circle flex items-center justify-center text-amber-500 shrink-0">
+                <AlertTriangle className="w-3.5 h-3.5" />
+              </div>
             </div>
             <Tooltip
               content="Primary value = Total unpaid balance across the entire client database. Subtext = Pending accounts count and uncollected dues within this period."
               className={TOOLTIP_CLASS}
             >
               <div className="cursor-help">
-                <div className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300">
+                <div className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300 font-mono">
                   <Money amountMinor={pnl?.pendingReceivablesMinor ?? 0} />
                 </div>
                 <p className="text-[10px] sm:text-[11px] text-amber-600 dark:text-amber-300 font-semibold mt-1 truncate">
@@ -1060,117 +1747,179 @@ export default function ReportsPage() {
 
         {/* ─── Report Section Tabs ─── */}
         <div className="rounded-3xl glass-panel p-4 sm:p-5 space-y-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-slate-200/80 dark:border-white/10 pb-3">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/80 dark:border-white/10 pb-3">
             {(
               [
                 {
                   id: 'OVERVIEW',
                   label: 'Overview & P&L Audit',
+                  count: undefined,
+                  badgeClass: 'bg-cyan-500/20 text-cyan-400',
                   tip: 'Full Revenue, Net Gain, Loss/Waiver/Void/Suspension Leakage statement, Period vs Previous Period comparison table, and Service/Provider breakdowns.',
                 },
                 {
                   id: 'CLIENTS_AGENTS',
-                  label: `Clients & Agents (${portfolio?.totalClients ?? 0})`,
+                  label: 'Clients & Agents',
+                  count: portfolio?.totalClients ?? 0,
+                  badgeClass: 'bg-emerald-500/20 text-emerald-400',
                   tip: 'Complete Client status portfolio (Active, Temp/Perm Suspended, Auto-Schedule vs Manual, Agent vs Online, Settled/Pending/Wallet), Suspended impact list, and Agent performance.',
                 },
                 {
                   id: 'YOY_TREND',
                   label: `12-Month YoY (${selectedYear})`,
+                  count: undefined,
+                  badgeClass: 'bg-indigo-500/20 text-indigo-300',
                   tip: `Month-by-month billing, collections, waivers, pending dues, and recovery % for ${selectedYear} cross-matched side-by-side with ${selectedYear - 1}.`,
                 },
                 {
                   id: 'LEDGER',
-                  label: `General Ledger (${ledgerEntries.length})`,
+                  label: 'General Ledger',
+                  count: filteredLedger.length,
+                  badgeClass: 'bg-cyan-500/20 text-cyan-300',
                   tip: 'Append-only double-entry financial ledger showing every CHARGE, PAYMENT, WALLET_IN/OUT, WAIVER, ADJUSTMENT, and REVERSAL in the period.',
                 },
                 {
                   id: 'CASHBOOK',
                   label: 'Cash Book & Modes',
+                  count: curr?.receiptsCount ?? cashBook?.totalReceiptsCount ?? 0,
+                  badgeClass: 'bg-teal-500/20 text-teal-300',
                   tip: 'Cash, UPI, Bank Transfer, Card, and Other totals compared against the prior period plus daily receipts breakdown.',
                 },
                 {
                   id: 'WALLET',
-                  label: `Wallet & Advances (${walletTxs.length})`,
+                  label: 'Wallet & Advances',
+                  count: filteredWallet.length,
+                  badgeClass: 'bg-purple-500/20 text-purple-300',
                   tip: 'Advance credit top-ups (IN), excess overpayment credits, and automatic bill deductions (OUT) across client wallets.',
                 },
                 {
                   id: 'AGEING',
-                  label: `Ageing Risk (${ageing?.totalOverdueClients ?? 0})`,
+                  label: 'Ageing Risk',
+                  count: filteredOverdueList.length,
+                  badgeClass: 'bg-amber-500/20 text-amber-300',
                   tip: 'Overdue receivables segmented into 0-30, 31-60, 61-90, and 90+ days risk buckets with instant WhatsApp follow-up.',
                 },
               ] as const
-            ).map((tab) => (
-              <Tooltip key={tab.id} content={tab.tip} className={TOOLTIP_CLASS}>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`shrink-0 px-3.5 py-2 text-xs font-bold rounded-full transition cursor-pointer whitespace-nowrap ${
-                    activeTab === tab.id
-                      ? 'glass-pill-active'
-                      : 'text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-white/[0.04]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              </Tooltip>
-            ))}
+            ).map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <Tooltip key={tab.id} content={tab.tip} className={TOOLTIP_CLASS}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`shrink-0 px-3.5 py-2 text-xs font-bold rounded-full transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                      isActive
+                        ? 'glass-pill-active'
+                        : 'text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05] border border-transparent hover:border-white/10'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${
+                          isActive
+                            ? 'bg-slate-950/25 text-white'
+                            : tab.badgeClass
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                </Tooltip>
+              );
+            })}
           </div>
 
           {activeTab === 'LEDGER' && (
-            <div className="flex flex-col sm:flex-row gap-3 pt-1">
-              <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setLedgerPage(1);
-                  }}
-                  placeholder="Filter ledger by client, code, receipt number, or description..."
-                  className="w-full pl-10 pr-4 py-2 rounded-full bg-slate-200/50 dark:bg-white/[0.04] border border-slate-300/80 dark:border-white/10 text-xs text-slate-900 dark:text-[#F8FAFC] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/40"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {[
-                  { key: 'ALL', tip: 'Show all ledger transaction types' },
-                  { key: 'CHARGE', tip: 'Monthly subscription billing charges debited to client accounts' },
-                  { key: 'PAYMENT', tip: 'Verified Cash/UPI/Bank/Card payments credited' },
-                  { key: 'WALLET_IN', tip: 'Advance top-ups or excess payment amounts added to client wallet' },
-                  { key: 'WALLET_OUT', tip: 'Stored wallet credits automatically applied toward bills' },
-                  { key: 'WAIVER', tip: 'Fee discounts or overdue amounts waived by Super Admin' },
-                  { key: 'ADJUSTMENT', tip: 'Billing adjustments such as stopped dues upon suspension' },
-                  { key: 'REVERSAL', tip: 'Reversed or voided payment entries' },
-                ].map((t) => (
-                  <Tooltip key={t.key} content={t.tip} className={TOOLTIP_CLASS}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEntryTypeFilter(t.key);
-                        setLedgerPage(1);
-                      }}
-                      className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                        entryTypeFilter === t.key
-                          ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {t.key}
-                    </button>
-                  </Tooltip>
-                ))}
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {[
+                {
+                  key: 'ALL',
+                  activeClass: 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border-cyan-500/40',
+                  tip: 'Show all ledger transaction types',
+                },
+                {
+                  key: 'CHARGE',
+                  activeClass: 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 border-indigo-500/40',
+                  tip: 'Monthly subscription billing charges debited to client accounts',
+                },
+                {
+                  key: 'PAYMENT',
+                  activeClass: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border-emerald-500/40',
+                  tip: 'Verified Cash/UPI/Bank/Card payments credited',
+                },
+                {
+                  key: 'WALLET_IN',
+                  activeClass: 'bg-teal-500/20 text-teal-600 dark:text-teal-300 border-teal-500/40',
+                  tip: 'Advance top-ups or excess payment amounts added to client wallet',
+                },
+                {
+                  key: 'WALLET_OUT',
+                  activeClass: 'bg-sky-500/20 text-sky-600 dark:text-sky-300 border-sky-500/40',
+                  tip: 'Stored wallet credits automatically applied toward bills',
+                },
+                {
+                  key: 'WAIVER',
+                  activeClass: 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/40',
+                  tip: 'Fee discounts or overdue amounts waived by Super Admin',
+                },
+                {
+                  key: 'ADJUSTMENT',
+                  activeClass: 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-500/40',
+                  tip: 'Billing adjustments such as stopped dues upon suspension',
+                },
+                {
+                  key: 'REVERSAL',
+                  activeClass: 'bg-rose-500/20 text-rose-500 border-rose-500/40',
+                  tip: 'Reversed or voided payment entries',
+                },
+              ].map((t) => (
+                <Tooltip key={t.key} content={t.tip} className={TOOLTIP_CLASS}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEntryTypeFilter(t.key);
+                      setLedgerPage(1);
+                    }}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer border inline-flex items-center gap-1.5 ${
+                      entryTypeFilter === t.key
+                        ? t.activeClass
+                        : 'bg-white/40 dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>{t.key}</span>
+                    <span className="text-[10px] font-mono opacity-80">
+                      ({ledgerTypeCounts[t.key] ?? 0})
+                    </span>
+                  </button>
+                </Tooltip>
+              ))}
             </div>
           )}
 
           {activeTab === 'WALLET' && (
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               {(
                 [
-                  { id: 'ALL', label: `All (${walletTxs.length})`, tip: 'Show all wallet credit and debit transactions' },
-                  { id: 'IN', label: 'Credits In (IN)', tip: 'Advance deposits and excess collection overpayments added to wallets' },
-                  { id: 'OUT', label: 'Applied to Dues (OUT)', tip: 'Wallet credits deducted to pay monthly subscription bills' },
+                  {
+                    id: 'ALL',
+                    label: `All Movements (${walletCounts.all})`,
+                    activeClass: 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border-cyan-500/40',
+                    tip: 'Show all wallet credit and debit transactions',
+                  },
+                  {
+                    id: 'IN',
+                    label: `Credits In (+) (${walletCounts.inCount})`,
+                    activeClass: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40',
+                    tip: 'Advance deposits and excess collection overpayments added to wallets',
+                  },
+                  {
+                    id: 'OUT',
+                    label: `Applied Out (-) (${walletCounts.outCount})`,
+                    activeClass: 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 border-indigo-500/40',
+                    tip: 'Wallet credits deducted to pay monthly subscription bills',
+                  },
                 ] as const
               ).map((opt) => (
                 <Tooltip key={opt.id} content={opt.tip} className={TOOLTIP_CLASS}>
@@ -1180,10 +1929,10 @@ export default function ReportsPage() {
                       setWalletDirectionFilter(opt.id);
                       setWalletPage(1);
                     }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer border ${
                       walletDirectionFilter === opt.id
-                        ? 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        ? opt.activeClass
+                        : 'bg-white/40 dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {opt.label}
@@ -1539,44 +2288,61 @@ export default function ReportsPage() {
                   </h3>
                 </div>
                 <div className="space-y-3">
-                  {(intel?.serviceBreakdown || []).map((svc) => (
-                    <Tooltip
-                      key={svc.serviceType}
-                      content={`${svc.label}: ${svc.activeClientsCount} active lines and ${svc.suspendedClientsCount} suspended lines. Monthly Recurring Potential: ${formatMinor(svc.monthlyPotentialMinor)}, Billed in selected period: ${formatMinor(svc.billedMinor)}.`}
-                      className={TOOLTIP_CLASS}
-                    >
-                      <div className="p-3.5 rounded-2xl glass-card flex items-center justify-between gap-3 cursor-help">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
-                            {svc.serviceType === ServiceType.CABLE_TV ? (
-                              <Tv className="w-4 h-4" />
-                            ) : svc.serviceType === ServiceType.INTERNET ? (
-                              <Wifi className="w-4 h-4" />
-                            ) : (
-                              <Zap className="w-4 h-4" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                              {svc.label}
+                  {filteredServices.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400">
+                      No service lines match the active filter criteria.
+                    </div>
+                  ) : (
+                    filteredServices.map((svc) => (
+                      <Tooltip
+                        key={svc.serviceType}
+                        content={`${svc.label}: ${svc.activeClientsCount} active lines and ${svc.suspendedClientsCount} suspended lines. Monthly Recurring Potential: ${formatMinor(svc.monthlyPotentialMinor)}, Billed in selected period: ${formatMinor(svc.billedMinor)}. Click to filter by this service.`}
+                        className={TOOLTIP_CLASS}
+                      >
+                        <div
+                          onClick={() =>
+                            setServiceFilter((prevS) =>
+                              prevS === svc.serviceType ? 'ALL' : svc.serviceType
+                            )
+                          }
+                          className={`p-3.5 rounded-2xl glass-card flex items-center justify-between gap-3 cursor-pointer transition ${
+                            serviceFilter === svc.serviceType
+                              ? 'ring-2 ring-cyan-400/60 bg-cyan-500/10'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-xl glass-icon-circle flex items-center justify-center text-cyan-500 shrink-0">
+                              {svc.serviceType === ServiceType.CABLE_TV ? (
+                                <Tv className="w-4 h-4" />
+                              ) : svc.serviceType === ServiceType.INTERNET ? (
+                                <Wifi className="w-4 h-4" />
+                              ) : (
+                                <Zap className="w-4 h-4" />
+                              )}
                             </div>
-                            <div className="text-[10px] text-slate-500">
-                              {svc.activeClientsCount} active • {svc.suspendedClientsCount} suspended
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                {svc.label}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {svc.activeClientsCount} active • {svc.suspendedClientsCount} suspended
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xs font-black text-slate-900 dark:text-white">
+                              {formatMinor(svc.monthlyPotentialMinor)}
+                              <span className="text-[10px] font-medium text-slate-400"> /mo MRR</span>
+                            </div>
+                            <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold">
+                              Billed: {formatMinor(svc.billedMinor)}
                             </div>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-black text-slate-900 dark:text-white">
-                            {formatMinor(svc.monthlyPotentialMinor)}
-                            <span className="text-[10px] font-medium text-slate-400"> /mo MRR</span>
-                          </div>
-                          <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-semibold">
-                            Billed: {formatMinor(svc.billedMinor)}
-                          </div>
-                        </div>
-                      </div>
-                    </Tooltip>
-                  ))}
+                      </Tooltip>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -1596,18 +2362,29 @@ export default function ReportsPage() {
                   </h3>
                 </div>
                 <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                  {(!intel?.providerBreakdown || intel.providerBreakdown.length === 0) ? (
+                  {filteredProviders.length === 0 ? (
                     <div className="p-8 text-center text-xs text-slate-400">
-                      No active provider subscriptions found.
+                      No provider subscriptions match the active filter criteria.
                     </div>
                   ) : (
-                    intel.providerBreakdown.map((p) => (
+                    filteredProviders.map((p) => (
                       <Tooltip
                         key={p.providerId}
-                        content={`${p.providerName} (${p.serviceType}): ${p.activeClientsCount} active subscriptions, ${p.suspendedClientsCount} paused. Monthly tariff contribution: ${formatMinor(p.monthlyValueMinor)}.`}
+                        content={`${p.providerName} (${p.serviceType}): ${p.activeClientsCount} active subscriptions, ${p.suspendedClientsCount} paused. Monthly tariff contribution: ${formatMinor(p.monthlyValueMinor)}. Click to filter by this provider.`}
                         className={TOOLTIP_CLASS}
                       >
-                        <div className="p-3 rounded-2xl bg-slate-100/60 dark:bg-white/[0.03] hover:bg-slate-200/60 dark:hover:bg-white/[0.06] flex items-center justify-between text-xs gap-2 transition cursor-help">
+                        <div
+                          onClick={() =>
+                            setProviderFilter((prevP) =>
+                              prevP === p.providerId ? 'ALL' : p.providerId
+                            )
+                          }
+                          className={`p-3 rounded-2xl flex items-center justify-between text-xs gap-2 transition cursor-pointer ${
+                            providerFilter === p.providerId
+                              ? 'bg-indigo-500/15 border border-indigo-400/50'
+                              : 'bg-slate-100/60 dark:bg-white/[0.03] hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 dark:text-white truncate">
                               {p.providerName}
@@ -1766,18 +2543,28 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/60 dark:divide-white/5">
-                      {(!intel?.agentBreakdown || intel.agentBreakdown.length === 0) ? (
+                      {filteredAgents.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-8 text-center text-slate-400">
-                            No active collection agents found.
+                            No collection agents match the active filter criteria.
                           </td>
                         </tr>
                       ) : (
-                        intel.agentBreakdown.map((ag) => (
-                          <tr key={ag.agentId} className="hover:bg-slate-200/30 dark:hover:bg-white/[0.03]">
+                        filteredAgents.map((ag) => (
+                          <tr
+                            key={ag.agentId}
+                            onClick={() =>
+                              setAgentFilter((prevA) => (prevA === ag.agentId ? 'ALL' : ag.agentId))
+                            }
+                            className={`cursor-pointer transition ${
+                              agentFilter === ag.agentId
+                                ? 'bg-emerald-500/10'
+                                : 'hover:bg-slate-200/30 dark:hover:bg-white/[0.03]'
+                            }`}
+                          >
                             <td className="py-2.5 pr-2">
                               <Tooltip
-                                content={`${ag.agentName}: Collected ${formatMinor(ag.collectedMinor)} across ${ag.receiptsCount} receipts (${formatMinor(ag.cashCollectedMinor)} Cash, ${formatMinor(ag.digitalCollectedMinor)} Digital). Previous period: ${formatMinor(ag.prevCollectedMinor)}.`}
+                                content={`${ag.agentName}: Collected ${formatMinor(ag.collectedMinor)} across ${ag.receiptsCount} receipts (${formatMinor(ag.cashCollectedMinor)} Cash, ${formatMinor(ag.digitalCollectedMinor)} Digital). Previous period: ${formatMinor(ag.prevCollectedMinor)}. Click row to toggle agent filter.`}
                                 className={TOOLTIP_CLASS}
                               >
                                 <div className="cursor-help">
@@ -1816,26 +2603,54 @@ export default function ReportsPage() {
               </div>
 
               <div className="rounded-3xl glass-panel p-5 sm:p-6 space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Tooltip
-                    content="Suspended Accounts & Auto-Schedule Watch Section: Lists temporarily and permanently suspended clients whose monthly billing is currently stopped, showing paused monthly tariff and scheduled reactivation deadlines."
-                    className={TOOLTIP_CLASS}
-                  >
-                    <span className="inline-flex items-center gap-1.5 cursor-help">
-                      <PauseCircle className="w-4 h-4 text-amber-500" />
-                      <span>Suspended Accounts &amp; Auto-Schedule Watch</span>
-                    </span>
-                  </Tooltip>
-                  <InfoBadge tip="Lists all temporarily and permanently suspended clients whose monthly billing is currently stopped, showing their paused monthly tariff and scheduled auto-activation date if configured." />
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Tooltip
+                      content="Suspended Accounts & Auto-Schedule Watch Section: Lists temporarily and permanently suspended clients whose monthly billing is currently stopped, showing paused monthly tariff and scheduled reactivation deadlines."
+                      className={TOOLTIP_CLASS}
+                    >
+                      <span className="inline-flex items-center gap-1.5 cursor-help">
+                        <PauseCircle className="w-4 h-4 text-amber-500" />
+                        <span>Suspended Accounts &amp; Auto-Schedule Watch</span>
+                      </span>
+                    </Tooltip>
+                    <InfoBadge tip="Lists all temporarily and permanently suspended clients whose monthly billing is currently stopped, showing their paused monthly tariff and scheduled auto-activation date if configured." />
+                  </h3>
+
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'ALL', label: 'All' },
+                        { id: 'AUTO', label: 'Auto' },
+                        { id: 'MANUAL', label: 'Manual' },
+                        { id: 'PERMANENT', label: 'Barred' },
+                      ] as const
+                    ).map((sOpt) => (
+                      <button
+                        key={sOpt.id}
+                        type="button"
+                        onClick={() => setSuspensionFilter(sOpt.id)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer border ${
+                          suspensionFilter === sOpt.id
+                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/40'
+                            : 'bg-white/40 dark:bg-white/[0.03] border-slate-200/70 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {sOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                  {(!portfolio?.suspendedRoster || portfolio.suspendedRoster.length === 0) ? (
+                  {filteredSuspended.length === 0 ? (
                     <div className="p-8 text-center text-xs text-slate-400">
-                      Zero suspended accounts — 100% of registered lines are active.
+                      {(portfolio?.suspendedRoster?.length ?? 0) === 0
+                        ? 'Zero suspended accounts — 100% of registered lines are active.'
+                        : 'No suspended accounts match the selected filter.'}
                     </div>
                   ) : (
-                    portfolio.suspendedRoster.map((sc) => (
+                    filteredSuspended.map((sc) => (
                       <Tooltip
                         key={sc.clientId}
                         content={`${sc.name} (${sc.clientCode}): Status = ${sc.status}. Monthly tariff paused: ${formatMinor(sc.monthlyAmountMinor)}/mo.${sc.scheduledUntil ? ` Scheduled auto-activation: ${new Date(sc.scheduledUntil).toLocaleString('en-IN')}.` : ''}${sc.reason ? ` Reason: ${sc.reason}` : ''}`}
@@ -2124,54 +2939,49 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/60 dark:divide-white/5 font-medium">
-                      {paginatedLedger.map((item) => {
-                        const isCredit = item.creditMinor > 0;
-                        return (
-                          <tr
-                            key={item._id}
-                            className="hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition"
-                          >
-                            <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
-                              {new Date(item.occurredAt || Date.now()).toLocaleDateString('en-IN', {
-                                month: 'short',
-                                day: '2-digit',
-                                year: 'numeric',
-                              })}
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="font-bold text-slate-900 dark:text-[#F8FAFC]">
-                                {item.clientId?.name || 'System Account'}
-                              </div>
-                              <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">
-                                {item.clientId?.clientCode || '—'}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  isCredit
-                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
-                                    : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25'
-                                }`}
-                              >
-                                {item.entryType}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-slate-700 dark:text-slate-300 max-w-xs truncate" title={item.description}>
-                              {item.description}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-slate-200">
-                              {item.debitMinor > 0 ? formatMinor(item.debitMinor) : '—'}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                              {item.creditMinor > 0 ? formatMinor(item.creditMinor) : '—'}
-                            </td>
-                            <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
-                              {item.createdBy?.name || 'Super Admin'}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {paginatedLedger.map((item) => (
+                        <tr
+                          key={item._id}
+                          className="hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition"
+                        >
+                          <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                            {new Date(item.occurredAt || Date.now()).toLocaleDateString('en-IN', {
+                              month: 'short',
+                              day: '2-digit',
+                              year: 'numeric',
+                            })}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 dark:text-[#F8FAFC]">
+                              {item.clientId?.name || 'System Account'}
+                            </div>
+                            <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">
+                              {item.clientId?.clientCode || '—'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getLedgerTypeBadgeClass(
+                                item.entryType
+                              )}`}
+                            >
+                              {item.entryType}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 dark:text-slate-300 max-w-xs truncate" title={item.description}>
+                            {item.description}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-slate-200">
+                            {item.debitMinor > 0 ? formatMinor(item.debitMinor) : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {item.creditMinor > 0 ? formatMinor(item.creditMinor) : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
+                            {item.createdBy?.name || 'Super Admin'}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -2199,37 +3009,52 @@ export default function ReportsPage() {
                   method: PaymentMethod.CASH,
                   label: 'Cash Collections',
                   sub: 'Physical currency verified',
+                  accent: 'border-t-2 border-t-emerald-500/60',
                   icon: <Banknote className="w-5 h-5 text-emerald-500" />,
-                  tip: 'Doorstep and counter cash receipts collected during the selected period vs previous period.',
+                  tip: 'Doorstep and counter cash receipts collected during the selected period vs previous period. Click to filter by Cash.',
                 },
                 {
                   method: PaymentMethod.UPI,
                   label: 'UPI Payments',
                   sub: 'Instant bank settle via VPA',
+                  accent: 'border-t-2 border-t-cyan-500/60',
                   icon: <QrCode className="w-5 h-5 text-cyan-500" />,
-                  tip: 'Digital UPI/QR payments reconciled with bank receipts.',
+                  tip: 'Digital UPI/QR payments reconciled with bank receipts. Click to filter by UPI.',
                 },
                 {
                   method: PaymentMethod.BANK,
                   label: 'Bank Transfer / NEFT',
                   sub: 'Direct operator settlement',
+                  accent: 'border-t-2 border-t-indigo-500/60',
                   icon: <Building className="w-5 h-5 text-indigo-500" />,
-                  tip: 'Direct NEFT/IMPS/RTGS transfers posted into client ledgers.',
+                  tip: 'Direct NEFT/IMPS/RTGS transfers posted into client ledgers. Click to filter by Bank.',
                 },
                 {
                   method: PaymentMethod.CARD,
                   label: 'POS / Card',
                   sub: 'Terminal swipe collections',
+                  accent: 'border-t-2 border-t-purple-500/60',
                   icon: <CreditCard className="w-5 h-5 text-purple-500" />,
-                  tip: 'Debit/credit card terminal settlements recorded in period.',
+                  tip: 'Debit/credit card terminal settlements recorded in period. Click to filter by Card.',
                 },
               ].map((card) => {
                 const mStat = intel?.paymentMethods?.find((m) => m.method === card.method);
                 const amount =
                   mStat?.currentMinor ?? cashBook?.methodTotals?.[card.method] ?? 0;
+                const isSelected = paymentMethodFilter === card.method;
                 return (
                   <Tooltip key={card.method} content={card.tip} className={TOOLTIP_CLASS}>
-                    <div tabIndex={0} className="p-5 rounded-3xl glass-card space-y-2 cursor-help">
+                    <div
+                      tabIndex={0}
+                      onClick={() =>
+                        setPaymentMethodFilter((prevM) =>
+                          prevM === card.method ? 'ALL' : card.method
+                        )
+                      }
+                      className={`p-5 rounded-3xl glass-card ${card.accent} space-y-2 cursor-pointer transition ${
+                        isSelected ? 'ring-2 ring-cyan-400/70 bg-cyan-500/[0.08]' : ''
+                      }`}
+                    >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           {card.icon}
@@ -2241,7 +3066,7 @@ export default function ReportsPage() {
                           {mStat?.currentCount ?? 0} tx
                         </span>
                       </div>
-                      <div className="text-xl font-black text-slate-900 dark:text-[#F8FAFC]">
+                      <div className="text-xl font-black text-slate-900 dark:text-[#F8FAFC] font-mono">
                         <Money amountMinor={amount} />
                       </div>
                       <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono">
@@ -2259,22 +3084,33 @@ export default function ReportsPage() {
             </div>
 
             <div className="rounded-3xl glass-panel p-6">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-[#F8FAFC] mb-4 flex items-center gap-1.5">
-                <Tooltip
-                  content="Daily Receipts Flow Statement Section: Lists each calendar day with recorded collections, showing transaction counts, Cash vs UPI split, and daily verified inflow."
-                  className={TOOLTIP_CLASS}
-                >
-                  <span className="cursor-help">Daily Receipts Flow Statement ({curr?.label})</span>
-                </Tooltip>
-                <InfoBadge tip="Day-by-day summary of verified collections, payment method split, and total cash/digital inflow within the selected period." />
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-[#F8FAFC] flex items-center gap-1.5">
+                  <Tooltip
+                    content="Daily Receipts Flow Statement Section: Lists each calendar day with recorded collections, showing transaction counts, Cash vs UPI split, and daily verified inflow."
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="cursor-help">Daily Receipts Flow Statement ({curr?.label})</span>
+                  </Tooltip>
+                  <InfoBadge tip="Day-by-day summary of verified collections, payment method split, and total cash/digital inflow within the selected period." />
+                </h3>
+                {paymentMethodFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethodFilter('ALL')}
+                    className="px-3 py-1 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 cursor-pointer"
+                  >
+                    Mode Filter: {paymentMethodFilter} ✕
+                  </button>
+                )}
+              </div>
               <div className="space-y-3">
-                {!cashBook?.days || cashBook.days.length === 0 ? (
+                {filteredCashDays.length === 0 ? (
                   <div className="p-10 text-center text-slate-400">
-                    No collections recorded in {curr?.label || 'this period'}.
+                    No collections recorded in {curr?.label || 'this period'} matching active filter.
                   </div>
                 ) : (
-                  cashBook.days.map((d) => (
+                  filteredCashDays.map((d) => (
                     <Tooltip
                       key={d.date}
                       content={`${d.date}: ${d.collectionsCount} verified payment receipt(s) totaling ${formatMinor(d.totalCollectedMinor)}.${d.byMethod ? ` Cash: ${formatMinor(d.byMethod.CASH || 0)}, UPI: ${formatMinor(d.byMethod.UPI || 0)}, Bank: ${formatMinor(d.byMethod.BANK || 0)}, Card: ${formatMinor(d.byMethod.CARD || 0)}.` : ''}`}
@@ -2489,53 +3325,65 @@ export default function ReportsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
                 {
+                  key: '0_30' as const,
                   title: '0 – 30 Days (Current Cycle)',
                   bucket: ageing?.current_0_30,
                   border: 'border-l-emerald-500',
                   tone: 'text-slate-900 dark:text-[#F8FAFC]',
                   sub: 'accounts in grace',
-                  tip: 'Unpaid invoices within 30 days of their billing due date.',
+                  tip: 'Unpaid invoices within 30 days of their billing due date. Click to filter table.',
                 },
                 {
+                  key: '31_60' as const,
                   title: '31 – 60 Days (1 Cycle Overdue)',
                   bucket: ageing?.days_31_60,
                   border: 'border-l-amber-500',
                   tone: 'text-slate-900 dark:text-[#F8FAFC]',
                   sub: 'accounts',
-                  tip: 'Invoices overdue by 31–60 days requiring follow-up reminders.',
+                  tip: 'Invoices overdue by 31–60 days requiring follow-up reminders. Click to filter table.',
                 },
                 {
+                  key: '61_90' as const,
                   title: '61 – 90 Days (Critical)',
                   bucket: ageing?.days_61_90,
                   border: 'border-l-rose-400',
                   tone: 'text-slate-900 dark:text-[#F8FAFC]',
                   sub: 'accounts',
-                  tip: 'Two+ months overdue exposure needing urgent recovery.',
+                  tip: 'Two+ months overdue exposure needing urgent recovery. Click to filter table.',
                 },
                 {
+                  key: '90_PLUS' as const,
                   title: '90+ Days (Suspension Risk)',
                   bucket: ageing?.days_90_plus,
                   border: 'border-l-rose-600',
                   tone: 'text-rose-500',
                   sub: 'accounts',
-                  tip: 'Severe bad-debt risk aged beyond 90 days; eligible for suspension or escalation.',
+                  tip: 'Severe bad-debt risk aged beyond 90 days; eligible for suspension or escalation. Click to filter table.',
                 },
-              ].map((b) => (
-                <Tooltip key={b.title} content={b.tip} className={TOOLTIP_CLASS}>
-                  <div
-                    tabIndex={0}
-                    className={`p-5 rounded-3xl glass-card border-l-4 ${b.border} cursor-help`}
-                  >
-                    <span className="text-xs font-bold text-slate-500">{b.title}</span>
-                    <div className={`text-xl font-black mt-1 ${b.tone}`}>
-                      <Money amountMinor={b.bucket?.amountMinor ?? 0} />
+              ].map((b) => {
+                const isSelected = ageingBucketFilter === b.key;
+                return (
+                  <Tooltip key={b.title} content={b.tip} className={TOOLTIP_CLASS}>
+                    <div
+                      tabIndex={0}
+                      onClick={() =>
+                        setAgeingBucketFilter((prevB) => (prevB === b.key ? 'ALL' : b.key))
+                      }
+                      className={`p-5 rounded-3xl glass-card border-l-4 ${b.border} cursor-pointer transition ${
+                        isSelected ? 'ring-2 ring-cyan-400/70 bg-cyan-500/[0.08]' : ''
+                      }`}
+                    >
+                      <span className="text-xs font-bold text-slate-500">{b.title}</span>
+                      <div className={`text-xl font-black mt-1 font-mono ${b.tone}`}>
+                        <Money amountMinor={b.bucket?.amountMinor ?? 0} />
+                      </div>
+                      <span className="text-[11px] text-slate-400 mt-1 block">
+                        {b.bucket?.count ?? 0} {b.sub}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-slate-400 mt-1 block">
-                      {b.bucket?.count ?? 0} {b.sub}
-                    </span>
-                  </div>
-                </Tooltip>
-              ))}
+                  </Tooltip>
+                );
+              })}
             </div>
 
             <div className="rounded-3xl glass-panel p-6 space-y-4">
@@ -2551,17 +3399,28 @@ export default function ReportsPage() {
                     <InfoBadge tip="Live sorted list of active/temporarily suspended clients holding unpaid balances across all billing cycles." />
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Live list of all {overdueList.length} clients with outstanding balances across billing cycles
+                    Showing {filteredOverdueList.length} of {overdueList.length} clients with outstanding balances across billing cycles
                   </p>
                 </div>
-                <Tooltip
-                  content="Aggregate unpaid balance owed by all clients currently segmented across the four ageing buckets."
-                  className={TOOLTIP_CLASS}
-                >
-                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20 cursor-help">
-                    Total Outstanding: {formatMinor(ageing?.totalOverdueMinor ?? 0)}
-                  </span>
-                </Tooltip>
+                <div className="flex items-center gap-2">
+                  {ageingBucketFilter !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setAgeingBucketFilter('ALL')}
+                      className="text-xs font-bold px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 cursor-pointer"
+                    >
+                      Bucket: {ageingBucketFilter.replace('_', '–')} ✕
+                    </button>
+                  )}
+                  <Tooltip
+                    content="Aggregate unpaid balance owed by all clients currently segmented across the four ageing buckets."
+                    className={TOOLTIP_CLASS}
+                  >
+                    <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20 cursor-help">
+                      Total Outstanding: {formatMinor(ageing?.totalOverdueMinor ?? 0)}
+                    </span>
+                  </Tooltip>
+                </div>
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-white/10">
@@ -2601,14 +3460,16 @@ export default function ReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/60 dark:divide-white/5 font-medium">
-                    {overdueList.length === 0 ? (
+                    {filteredOverdueList.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-slate-400">
-                          All client dues are settled! Zero overdue accounts.
+                          {overdueList.length === 0
+                            ? 'All client dues are settled! Zero overdue accounts.'
+                            : 'No overdue accounts match the selected filter criteria.'}
                         </td>
                       </tr>
                     ) : (
-                      overdueList.slice(0, 25).map((c) => (
+                      filteredOverdueList.slice(0, 25).map((c) => (
                         <tr
                           key={c.clientId || c.clientCode}
                           className="hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition"
