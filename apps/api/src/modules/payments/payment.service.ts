@@ -44,6 +44,8 @@ export interface CollectPaymentInput {
 export interface CollectionResult {
   payment: PaymentDocument;
   preview: AllocationPreview;
+  remainingOutstandingMinor: number;
+  clientMonthlyAmountMinor: number;
   receiptShareText: string;
   whatsAppUrl?: string;
 }
@@ -128,7 +130,19 @@ export class PaymentService {
           remainingPendingMinor: client?.outstandingBalanceMinor || 0,
           walletBalanceAfterMinor: client?.walletBalanceMinor || 0,
         },
-        receiptShareText: this.generateReceiptText(existingPayment, client?.name || '', client?.clientCode || '', client?.phone),
+        remainingOutstandingMinor: client?.outstandingBalanceMinor || 0,
+        clientMonthlyAmountMinor: client?.monthlyAmountMinor || 0,
+        receiptShareText: this.generateReceiptText(
+          existingPayment,
+          client?.name || '',
+          client?.clientCode || '',
+          client?.phone,
+          {
+            address: client?.address,
+            packageAmountMinor: client?.monthlyAmountMinor,
+            outstandingBalanceMinor: client?.outstandingBalanceMinor,
+          }
+        ),
       };
     }
 
@@ -355,12 +369,24 @@ export class PaymentService {
         }
       }
 
-      const receiptText = this.generateReceiptText(payment, client.name, client.clientCode, client.phone);
+      const receiptText = this.generateReceiptText(
+        payment,
+        client.name,
+        client.clientCode,
+        client.phone,
+        {
+          address: client.address,
+          packageAmountMinor: client.monthlyAmountMinor,
+          outstandingBalanceMinor: client.outstandingBalanceMinor,
+        }
+      );
       const whatsAppUrl = client.phone ? `https://wa.me/${client.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(receiptText)}` : undefined;
 
       return {
         payment,
         preview,
+        remainingOutstandingMinor: client.outstandingBalanceMinor,
+        clientMonthlyAmountMinor: client.monthlyAmountMinor,
         receiptShareText: receiptText,
         whatsAppUrl,
       };
@@ -372,19 +398,53 @@ export class PaymentService {
     }
   }
 
-  generateReceiptText(payment: PaymentDocument, clientName: string, clientCode: string, _phone?: string): string {
+  generateReceiptText(
+    payment: PaymentDocument,
+    clientName: string,
+    clientCode: string,
+    _phone?: string,
+    extra?: {
+      address?: string;
+      packageAmountMinor?: number;
+      outstandingBalanceMinor?: number;
+      businessName?: string;
+    }
+  ): string {
     const formattedAmount = format(payment.amountReceivedMinor);
-    const dateStr = new Date(payment.collectedAt).toLocaleDateString('en-IN');
-    return [
-      `*CableDesk CRM — Payment Receipt*`,
-      `Receipt No: ${payment.receiptNo}`,
-      `Date: ${dateStr}`,
+    const dateStr = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(payment.collectedAt));
+    const pkgMinor = extra?.packageAmountMinor ?? 0;
+    const remDueMinor = Math.max(0, extra?.outstandingBalanceMinor ?? 0);
+    const targetM = payment.targetMonth?.month || new Date(payment.collectedAt).getMonth() + 1;
+    const targetY = payment.targetMonth?.year || new Date(payment.collectedAt).getFullYear();
+    const nextM = targetM === 12 ? 1 : targetM + 1;
+    const nextY = targetM === 12 ? targetY + 1 : targetY;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const nextMonthPayable = remDueMinor > 0 ? add(pkgMinor, remDueMinor) : pkgMinor;
+    const brandName = extra?.businessName || 'Digital Cable Vision';
+
+    const lines = [
+      `*${brandName} — Official Payment Invoice*`,
+      `Invoice / Receipt No: ${payment.receiptNo}`,
+      `Date Paid: ${dateStr}`,
       `Client: ${clientName} (${clientCode})`,
+      extra?.address ? `Address: ${extra.address}` : undefined,
+      pkgMinor > 0 ? `Package Amount: ${format(pkgMinor)}/mo` : undefined,
+      `Paid Cycle: ${monthNames[targetM - 1]} ${targetY}`,
       `Amount Paid: ${formattedAmount}`,
-      `Payment Method: ${payment.method}`,
-      `Status: Successful`,
-      `Thank you for your payment!`,
-    ].join('\n');
+      `Payment Method: ${payment.method}${payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}`,
+      `Pending / Overdue Due: ${remDueMinor > 0 ? format(remDueMinor) : '₹0.00 (Settled)'}`,
+      pkgMinor > 0
+        ? `Next Month (${monthNames[nextM - 1]} ${nextY}) Payable: ${format(nextMonthPayable)}`
+        : undefined,
+      `Status: Paid & Verified`,
+      `Thank you for choosing ${brandName}!`,
+    ];
+    return lines.filter((l): l is string => Boolean(l)).join('\n');
   }
 }
 

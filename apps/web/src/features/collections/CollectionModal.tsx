@@ -39,7 +39,11 @@ import {
   Printer,
   Send,
 } from 'lucide-react';
-import { ReceiptModal, type ReceiptPaymentData, type ReceiptClientData } from './ReceiptModal';
+import {
+  ReceiptModal,
+  downloadPaymentInvoicePdf,
+  type ReceiptPaymentData,
+} from './ReceiptModal';
 import { toast } from 'sonner';
 
 export interface CollectionClient {
@@ -55,6 +59,7 @@ export interface CollectionClient {
     serviceType: ServiceType;
     providerId?: string | { _id?: string; name?: string };
     planId?: string | { _id?: string; name?: string; amountMinor?: number };
+    planName?: string;
     macId?: string;
     boxNumber?: string;
   }>;
@@ -118,6 +123,8 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
     whatsAppUrl?: string;
     isOffline?: boolean;
     amountMinor: number;
+    remainingOutstandingMinor?: number;
+    allocations?: ReceiptPaymentData['allocations'];
   } | null>(null);
 
   // Generate unique idempotency key per modal session
@@ -349,7 +356,17 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
 
     try {
       const res = await apiClient<{
-        payment: { _id: string; receiptNo: string };
+        payment: {
+          _id: string;
+          receiptNo: string;
+          allocations?: Array<{
+            monthlyDueId?: string;
+            year: number;
+            month: number;
+            amountMinor: number;
+          }>;
+        };
+        remainingOutstandingMinor?: number;
         whatsAppUrl?: string;
       }>('/api/v1/payments', {
         method: 'POST',
@@ -365,6 +382,19 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
         }),
       });
 
+      const remainingAfter =
+        typeof res.data.remainingOutstandingMinor === 'number'
+          ? res.data.remainingOutstandingMinor
+          : Math.max(0, totalOutstandingMinor - amountMinor);
+      const nextM = currentMonth === 12 ? 1 : currentMonth + 1;
+      const nextY = currentMonth === 12 ? currentYear + 1 : currentYear;
+      const nextMonthName = new Date(nextY, nextM - 1, 1).toLocaleString('en-IN', {
+        month: 'short',
+        year: 'numeric',
+      });
+      const nextMonthTotal =
+        remainingAfter > 0 ? monthlyPlanMinor + remainingAfter : monthlyPlanMinor;
+
       const waUrl = isSuperAdmin
         ? res.data.whatsAppUrl ||
           generateWhatsAppReceiptUrl({
@@ -374,11 +404,16 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
             clientName: client.name,
             clientCode: client.clientCode,
             phone: client.whatsapp || client.phone,
+            address: client.address,
             amountMinor,
+            packageAmountMinor: monthlyPlanMinor,
             paymentMethod: method,
+            referenceNo: referenceNo.trim() || undefined,
             periodText: `${now.toLocaleString('default', { month: 'long' })} ${currentYear}`,
-            walletBalanceMinor: client.walletBalanceMinor,
-            outstandingBalanceMinor: Math.max(0, client.outstandingBalanceMinor - amountMinor),
+            outstandingBalanceMinor: remainingAfter,
+            nextMonthLabel: nextMonthName,
+            nextMonthPayableMinor: nextMonthTotal,
+            collectorName: user?.name,
           })
         : undefined;
 
@@ -388,6 +423,8 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
         whatsAppUrl: waUrl,
         isOffline: false,
         amountMinor,
+        remainingOutstandingMinor: remainingAfter,
+        allocations: res.data.payment.allocations,
       });
 
       if (remarks.trim() && isOnline) {
@@ -480,15 +517,16 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
               )}
 
               {!completedPayment.isOffline && (
-                <a
-                  href={`/api/v1/payments/${completedPayment.id}/receipt-pdf`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full h-11 px-4 rounded-full glass-pill text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-2 hover:border-cyan-400/40 transition-colors"
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadPaymentInvoicePdf(completedPayment.id, completedPayment.receiptNo)
+                  }
+                  className="w-full h-11 px-4 rounded-full glass-pill text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-2 hover:border-cyan-400/40 transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-                  <span>Download PDF Receipt</span>
-                </a>
+                  <span>Download PDF Invoice</span>
+                </button>
               )}
 
               <button
@@ -960,7 +998,7 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
         )}
       </div>
 
-      {/* Professional Printable & Downloadable Digital Receipt Modal */}
+      {/* Professional Printable & Downloadable Digital Invoice Modal */}
       <ReceiptModal
         isOpen={isReceiptModalOpen}
         onClose={() => setIsReceiptModalOpen(false)}
@@ -974,13 +1012,12 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
                 method,
                 paymentMethod: method,
                 referenceNo: referenceNo.trim() || undefined,
+                source: completedPayment.isOffline ? 'OFFLINE' : 'MOBILE',
                 collectedAt: new Date().toISOString(),
                 receivedBy: user ? { _id: user.id, name: user.name, role: user.role } : undefined,
                 agentId: user ? { _id: user.id, name: user.name, role: user.role } : undefined,
                 targetMonth: { year: currentYear, month: currentMonth },
-                walletCreditedMinor:
-                  amountMinor > netPayableMinor ? amountMinor - netPayableMinor : 0,
-                walletUsedMinor: walletOffsetMinor,
+                allocations: completedPayment.allocations,
                 remarks: remarks.trim() || undefined,
               }
             : null
@@ -994,10 +1031,25 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
                 phone: client.phone,
                 address: client.address,
                 macId: client.macId,
-                outstandingBalanceMinor: Math.max(0, totalOutstandingMinor - amountMinor),
-                walletBalanceMinor:
-                  (client.walletBalanceMinor || 0) +
-                  (amountMinor > netPayableMinor ? amountMinor - netPayableMinor : 0),
+                monthlyAmountMinor: client.monthlyAmountMinor,
+                packageName:
+                  (client.subscriptions || [])
+                    .map((s) => {
+                      const pName =
+                        typeof s.planId === 'object' && s.planId !== null
+                          ? s.planId.name
+                          : s.planName;
+                      const provName =
+                        typeof s.providerId === 'object' && s.providerId !== null
+                          ? s.providerId.name
+                          : undefined;
+                      return [provName, pName].filter(Boolean).join(' • ');
+                    })
+                    .filter(Boolean)
+                    .join(', ') || undefined,
+                outstandingBalanceMinor:
+                  completedPayment?.remainingOutstandingMinor ??
+                  Math.max(0, totalOutstandingMinor - amountMinor),
               }
             : null
         }

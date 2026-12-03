@@ -14,6 +14,7 @@ import {
 } from '@/features/collections/CollectionModal';
 import {
   ReceiptModal,
+  downloadPaymentInvoicePdf,
   type ReceiptPaymentData,
 } from '@/features/collections/ReceiptModal';
 import {
@@ -304,6 +305,12 @@ interface Client360Data {
     amountMinor?: number;
     paymentMethod?: string;
     method?: string;
+    referenceNo?: string;
+    source?: string;
+    remarks?: string;
+    collectedAt?: string;
+    targetMonth?: { year: number; month: number };
+    allocations?: ReceiptPaymentData['allocations'];
     excessToWalletMinor?: number;
     agentId?: {
       _id: string;
@@ -2145,27 +2152,31 @@ export default function ClientProfileDashboardPage({
                                       amountReceivedMinor: paymentAmount,
                                       method: p.paymentMethod || p.method || 'CASH',
                                       paymentMethod: p.paymentMethod || p.method || 'CASH',
+                                      referenceNo: p.referenceNo,
+                                      source: p.source,
+                                      remarks: p.remarks,
+                                      collectedAt: p.collectedAt || p.createdAt,
                                       createdAt: p.createdAt,
+                                      targetMonth: p.targetMonth,
+                                      allocations: p.allocations,
                                       receivedBy: p.agentId || p.receivedBy,
                                       agentId: p.agentId,
-                                      walletCreditedMinor: p.excessToWalletMinor || 0,
                                     });
                                     setIsReceiptModalOpen(true);
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-200/80 dark:bg-white/10 hover:bg-cyan-500 hover:text-slate-950 font-bold transition text-[11px] cursor-pointer"
                                 >
                                   <Receipt className="w-3 h-3 text-cyan-500" />
-                                  <span>Receipt</span>
+                                  <span>Invoice</span>
                                 </button>
-                                <a
-                                  href={`/api/v1/payments/${p._id}/receipt-pdf`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-300 hover:text-slate-950 font-bold transition text-[11px]"
+                                <button
+                                  type="button"
+                                  onClick={() => void downloadPaymentInvoicePdf(p._id, p.receiptNo)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-600 dark:text-cyan-300 hover:text-slate-950 font-bold transition text-[11px] cursor-pointer"
                                 >
                                   <Download className="w-3 h-3" />
                                   <span>PDF</span>
-                                </a>
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -2910,7 +2921,7 @@ export default function ClientProfileDashboardPage({
           />
         )}
 
-        {/* ─── Professional Printable & Downloadable Digital Receipt Modal ─── */}
+        {/* ─── Professional Printable & Downloadable Digital Invoice Modal ─── */}
         <ReceiptModal
           isOpen={isReceiptModalOpen}
           onClose={() => setIsReceiptModalOpen(false)}
@@ -2924,8 +2935,24 @@ export default function ClientProfileDashboardPage({
                   phone: data.client.phone,
                   address: data.client.address,
                   macId: data.client.macId || data.client.subscriptions?.[0]?.macId,
+                  monthlyAmountMinor: data.client.monthlyAmountMinor,
+                  packageName:
+                    (data.client.subscriptions || [])
+                      .filter((s) => s.isActive !== false)
+                      .map((s) => {
+                        const pName =
+                          typeof s.planId === 'object' && s.planId !== null
+                            ? s.planId.name
+                            : s.planName;
+                        const provName =
+                          typeof s.providerId === 'object' && s.providerId !== null
+                            ? s.providerId.name
+                            : undefined;
+                        return [provName, pName].filter(Boolean).join(' • ');
+                      })
+                      .filter(Boolean)
+                      .join(', ') || undefined,
                   outstandingBalanceMinor: data.client.outstandingBalanceMinor,
-                  walletBalanceMinor: data.client.walletBalanceMinor,
                 }
               : null
           }

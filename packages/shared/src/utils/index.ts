@@ -82,11 +82,16 @@ export interface WhatsAppReceiptParams {
   clientName: string;
   clientCode: string;
   phone: string;
+  address?: string;
   amountMinor: number;
+  packageAmountMinor?: number;
   paymentMethod: string;
+  referenceNo?: string;
   periodText?: string;
   walletBalanceMinor?: number;
   outstandingBalanceMinor?: number;
+  nextMonthLabel?: string;
+  nextMonthPayableMinor?: number;
   collectorName?: string;
   footerNote?: string;
 }
@@ -94,25 +99,35 @@ export interface WhatsAppReceiptParams {
 export function generateWhatsAppReceiptUrl(params: WhatsAppReceiptParams): string {
   const cleanPhone = params.phone.replace(/\D/g, '');
   const targetPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+  const brandTitle =
+    !params.businessName.trim() || params.businessName.trim() === 'CableDesk CRM'
+      ? 'Digital Cable Vision'
+      : params.businessName.trim();
 
   const lines = [
-    `🧾 *${params.businessName.trim()} — Payment Receipt*`,
+    `🧾 *${brandTitle} — Payment Invoice*`,
     `----------------------------------------`,
-    `*Receipt No:* ${params.receiptNo}`,
-    `*Date:* ${formatDate(params.date)}`,
+    `*Invoice / Receipt No:* ${params.receiptNo}`,
+    `*Date Paid:* ${formatDate(params.date)}`,
     `*Client:* ${params.clientName} (${params.clientCode})`,
-    `*Amount Received:* ${format(params.amountMinor)}`,
-    `*Payment Mode:* ${params.paymentMethod}`,
-    params.periodText ? `*Period:* ${params.periodText}` : undefined,
-    params.walletBalanceMinor !== undefined && params.walletBalanceMinor > 0
-      ? `*Wallet Balance:* ${format(params.walletBalanceMinor)}`
+    params.address ? `*Address:* ${params.address}` : undefined,
+    params.packageAmountMinor !== undefined
+      ? `*Package Amount:* ${format(params.packageAmountMinor)}/mo`
       : undefined,
-    params.outstandingBalanceMinor !== undefined
-      ? `*Pending Balance:* ${format(params.outstandingBalanceMinor)}`
-      : undefined,
+    params.periodText ? `*Paid For:* ${params.periodText}` : undefined,
+    `*Amount Paid:* ${format(params.amountMinor)}`,
+    `*Payment Method:* ${params.paymentMethod}${params.referenceNo ? ` (Ref: ${params.referenceNo})` : ''}`,
     params.collectorName ? `*Collected By:* ${params.collectorName}` : undefined,
+    params.outstandingBalanceMinor !== undefined
+      ? `*Pending / Overdue Due:* ${
+          params.outstandingBalanceMinor > 0 ? format(params.outstandingBalanceMinor) : '₹0.00 (Settled)'
+        }`
+      : undefined,
+    params.nextMonthPayableMinor !== undefined
+      ? `*Next Month (${params.nextMonthLabel || 'Upcoming'}) Payable:* ${format(params.nextMonthPayableMinor)}`
+      : undefined,
     `----------------------------------------`,
-    params.footerNote || 'Thank you for your payment!',
+    params.footerNote || 'Thank you for choosing Digital Cable Vision!',
   ];
 
   const text = lines.filter((l): l is string => Boolean(l)).join('\n');

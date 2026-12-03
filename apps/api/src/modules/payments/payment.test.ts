@@ -256,5 +256,69 @@ describe('Payment & Billing Engine Integration Tests', () => {
     expect(pdfRes.body).toBeInstanceOf(Buffer);
     expect((pdfRes.body as Buffer).slice(0, 4).toString()).toBe('%PDF');
   });
+
+  it('should generate invoice summary & PDF with package amount, overdue due, next month projection, Digital Cable Vision branding, and no wallet line', async () => {
+    // Pay partial ₹300 against ₹500 Jan due, leaving ₹200 overdue + next month Feb package ₹500 -> ₹700 next month payable
+    const partialRes = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        clientId: testClient._id.toString(),
+        amountMinor: 30000,
+        method: PaymentMethod.UPI,
+        referenceNo: 'UPI-PARTIAL-01',
+        targetMonth: { year: 2026, month: 1 },
+        idempotencyKey: randomUUID(),
+      });
+
+    expect(partialRes.status).toBe(201);
+    const data = (partialRes.body as {
+      data: {
+        payment: { _id: string; receiptNo: string };
+        remainingOutstandingMinor: number;
+        clientMonthlyAmountMinor: number;
+        receiptShareText: string;
+      };
+    }).data;
+
+    expect(data.remainingOutstandingMinor).toBe(20000);
+    expect(data.clientMonthlyAmountMinor).toBe(50000);
+    expect(data.receiptShareText).toContain('Digital Cable Vision');
+    expect(data.receiptShareText).toContain('Package Amount: ₹500.00/mo');
+    expect(data.receiptShareText).toContain('Pending / Overdue Due: ₹200.00');
+    expect(data.receiptShareText).toContain('Next Month (Feb 2026) Payable: ₹700.00');
+    expect(data.receiptShareText).not.toContain('Wallet');
+
+    // Verify PDF streams cleanly
+    const pdfRes = await request(app)
+      .get(`/api/v1/payments/${data.payment._id}/receipt-pdf`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers['content-type']).toBe('application/pdf');
+    expect((pdfRes.body as Buffer).slice(0, 4).toString()).toBe('%PDF');
+
+    // Now pay remaining ₹200 -> settled ₹0 overdue -> Next month payable equals package ₹500
+    const settleRes = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        clientId: testClient._id.toString(),
+        amountMinor: 20000,
+        method: PaymentMethod.CASH,
+        targetMonth: { year: 2026, month: 1 },
+        idempotencyKey: randomUUID(),
+      });
+
+    expect(settleRes.status).toBe(201);
+    const settledData = (settleRes.body as {
+      data: {
+        remainingOutstandingMinor: number;
+        receiptShareText: string;
+      };
+    }).data;
+    expect(settledData.remainingOutstandingMinor).toBe(0);
+    expect(settledData.receiptShareText).toContain('Pending / Overdue Due: ₹0.00 (Settled)');
+    expect(settledData.receiptShareText).toContain('Next Month (Feb 2026) Payable: ₹500.00');
+  });
 });
 
