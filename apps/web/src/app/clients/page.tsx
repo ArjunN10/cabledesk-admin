@@ -299,6 +299,8 @@ export default function ClientsPage() {
     let due = 0;
     let paid = 0;
     let wallet = 0;
+    let withTariff = 0;
+    let withCollections = 0;
     let cable = 0;
     let internet = 0;
     let both = 0;
@@ -312,6 +314,8 @@ export default function ClientsPage() {
       if ((c.outstandingBalanceMinor ?? 0) > 0) due++;
       else paid++;
       if ((c.walletBalanceMinor ?? 0) > 0) wallet++;
+      if ((c.monthlyAmountMinor ?? 0) > 0) withTariff++;
+      if ((c.periodCollectedMinor ?? 0) > 0 || Boolean(c.lastCollectedAt)) withCollections++;
 
       const hasCable =
         c.subscriptions?.some((s) => s.serviceType === ServiceType.CABLE_TV) || Boolean(c.macId);
@@ -337,6 +341,8 @@ export default function ClientsPage() {
       due,
       paid,
       wallet,
+      withTariff,
+      withCollections,
       cable,
       internet,
       both,
@@ -682,7 +688,7 @@ export default function ClientsPage() {
 
             {/* Desktop Inline Sort Control (md+) */}
             <div className="hidden md:flex items-center gap-1.5 shrink-0">
-              <div className="relative w-44">
+              <div className="relative w-52">
                 <ArrowUpDown className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-cyan-500 pointer-events-none" />
                 <select
                   value={sortBy}
@@ -697,14 +703,24 @@ export default function ClientsPage() {
                   aria-label="Sort clients by"
                   className="w-full pl-8 pr-7 py-2 rounded-full bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
                 >
-                  <option value="createdAt">Joined Date</option>
+                  <option value="createdAt">Joined Date ({filterOptionCounts.total})</option>
                   <option value="name">Client Name</option>
                   <option value="clientCode">Client Code</option>
-                  <option value="outstandingBalanceMinor">Pending Dues</option>
+                  <option value="outstandingBalanceMinor">
+                    Pending Dues ({filterOptionCounts.due})
+                  </option>
                   <option value="monthlyAmountMinor">Monthly Tariff</option>
-                  <option value="walletBalanceMinor">Advance Wallet</option>
-                  <option value="periodCollectedMinor">Collected Amount</option>
-                  <option value="lastCollectedAt">Collection Date</option>
+                  <option value="walletBalanceMinor">
+                    Advance Wallet ({filterOptionCounts.wallet})
+                  </option>
+                  <option value="periodCollectedMinor">
+                    Collected Amount
+                    {showPeriodColumn ? ` (${filterOptionCounts.withCollections})` : ''}
+                  </option>
+                  <option value="lastCollectedAt">
+                    Collection Date
+                    {showPeriodColumn ? ` (${filterOptionCounts.withCollections})` : ''}
+                  </option>
                 </select>
                 <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               </div>
@@ -787,14 +803,24 @@ export default function ClientsPage() {
                 aria-label="Sort clients by"
                 className="w-full pl-8 pr-6 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-300/80 dark:border-white/15 text-[11px] font-semibold text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition cursor-pointer appearance-none shadow-xs"
               >
-                <option value="createdAt">Sort: Joined Date</option>
+                <option value="createdAt">Sort: Joined Date ({filterOptionCounts.total})</option>
                 <option value="name">Sort: Client Name</option>
                 <option value="clientCode">Sort: Client Code</option>
-                <option value="outstandingBalanceMinor">Sort: Pending Dues</option>
+                <option value="outstandingBalanceMinor">
+                  Sort: Pending Dues ({filterOptionCounts.due})
+                </option>
                 <option value="monthlyAmountMinor">Sort: Monthly Tariff</option>
-                <option value="walletBalanceMinor">Sort: Advance Wallet</option>
-                <option value="periodCollectedMinor">Sort: Collected Amt</option>
-                <option value="lastCollectedAt">Sort: Collection Date</option>
+                <option value="walletBalanceMinor">
+                  Sort: Advance Wallet ({filterOptionCounts.wallet})
+                </option>
+                <option value="periodCollectedMinor">
+                  Sort: Collected Amt
+                  {showPeriodColumn ? ` (${filterOptionCounts.withCollections})` : ''}
+                </option>
+                <option value="lastCollectedAt">
+                  Sort: Collection Date
+                  {showPeriodColumn ? ` (${filterOptionCounts.withCollections})` : ''}
+                </option>
               </select>
               <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             </div>
