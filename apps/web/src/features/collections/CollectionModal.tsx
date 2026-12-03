@@ -59,6 +59,13 @@ export interface CollectionClient {
     boxNumber?: string;
   }>;
   status?: ClientStatus;
+  suspension?: {
+    type: string;
+    reason: string;
+    from: string;
+    until?: string;
+    preActivationNotifiedAt?: string;
+  };
   collectionType?: 'ONLINE' | 'AGENT';
   assignedAgentId?: string | { _id: string; name: string; email?: string; phone?: string; role?: string };
   hasCycleCollected?: boolean;

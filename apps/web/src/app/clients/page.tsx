@@ -1380,10 +1380,41 @@ export default function ClientsPage() {
                           })
                         : '';
 
+                      const isTempSuspended = client.status === ClientStatus.SUSPENDED_TEMPORARY;
+                      const isPermSuspended = client.status === ClientStatus.SUSPENDED_PERMANENT;
+                      const isScheduledAutoReactivate =
+                        isTempSuspended && Boolean(client.suspension?.until);
+
+                      const rowThemeClass = isScheduledAutoReactivate
+                        ? 'bg-gradient-to-r from-amber-500/[0.11] via-amber-400/[0.06] to-cyan-500/[0.11] hover:from-amber-500/[0.18] hover:to-cyan-500/[0.18] backdrop-blur-sm'
+                        : isTempSuspended
+                        ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.15] backdrop-blur-sm'
+                        : isPermSuspended
+                        ? 'bg-rose-500/[0.09] hover:bg-rose-500/[0.15] backdrop-blur-sm'
+                        : 'hover:bg-slate-200/40 dark:hover:bg-white/[0.04]';
+
+                      const rowBorderAccentClass = isScheduledAutoReactivate
+                        ? 'border-l-[3px] border-l-cyan-400/85'
+                        : isTempSuspended
+                        ? 'border-l-[3px] border-l-amber-400/85'
+                        : isPermSuspended
+                        ? 'border-l-[3px] border-l-rose-500/85'
+                        : '';
+
+                      const mobileStickyVariantClass = isScheduledAutoReactivate
+                        ? 'sticky-glass-col-scheduled'
+                        : isTempSuspended
+                        ? 'sticky-glass-col-suspended'
+                        : isPermSuspended
+                        ? 'sticky-glass-col-permanent'
+                        : '';
+
                       return (
-                        <tr key={client._id} className="group/row hover:bg-slate-200/40 dark:hover:bg-white/[0.04] transition">
+                        <tr key={client._id} className={`group/row transition ${rowThemeClass}`}>
                           {/* Serial Number */}
-                          <td className="py-3 px-1.5 text-center font-mono text-[11px] font-bold text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                          <td
+                            className={`py-3 px-1.5 text-center font-mono text-[11px] font-bold text-slate-400 dark:text-slate-500 whitespace-nowrap ${rowBorderAccentClass}`}
+                          >
                             {String(serialNo).padStart(2, '0')}
                           </td>
 
@@ -1528,12 +1559,36 @@ export default function ClientsPage() {
                               }
                               if (s === ClientStatus.SUSPENDED_TEMPORARY) {
                                 return (
-                                  <span
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
-                                    title="Temporarily Suspended"
-                                  >
-                                    Suspended
-                                  </span>
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                        client.suspension?.until
+                                          ? 'bg-gradient-to-r from-amber-500/20 to-cyan-500/20 text-amber-600 dark:text-amber-300 border-cyan-500/35'
+                                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25'
+                                      }`}
+                                      title={
+                                        client.suspension?.until
+                                          ? `Scheduled Auto-Activation: ${new Date(
+                                              client.suspension.until
+                                            ).toLocaleString('en-IN')}`
+                                          : 'Temporarily Suspended'
+                                      }
+                                    >
+                                      Suspended
+                                    </span>
+                                    {client.suspension?.until && (
+                                      <span className="text-[9px] font-bold text-cyan-600 dark:text-cyan-300">
+                                        Auto:{' '}
+                                        {new Date(client.suspension.until).toLocaleDateString(
+                                          'en-IN',
+                                          {
+                                            day: '2-digit',
+                                            month: 'short',
+                                          }
+                                        )}
+                                      </span>
+                                    )}
+                                  </div>
                                 );
                               }
                               return (
@@ -1574,7 +1629,9 @@ export default function ClientsPage() {
                           </td>
 
                           {/* Actions Column (sticky 3-dot on mobile < md, transparent inline column on md+) */}
-                          <td className="py-3 px-1.5 md:px-2 text-center whitespace-nowrap max-md:sticky max-md:right-0 max-md:z-10 sticky-glass-col">
+                          <td
+                            className={`py-3 px-1.5 md:px-2 text-center whitespace-nowrap max-md:sticky max-md:right-0 max-md:z-10 sticky-glass-col ${mobileStickyVariantClass}`}
+                          >
                             {/* Mobile (< md): Single compact 3-dot trigger opening all client actions */}
                             <div className="flex md:hidden items-center justify-center">
                               <button

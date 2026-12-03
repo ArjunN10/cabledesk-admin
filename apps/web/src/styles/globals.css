@@ -239,6 +239,63 @@ body {
       var(--sticky-col-hover-bg) 100%
     );
   }
+
+  .sticky-glass-col-scheduled {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(16, 62, 74, 0.92) 18%,
+      rgba(14, 68, 76, 0.95) 100%
+    );
+  }
+
+  .sticky-glass-col-suspended {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(45, 48, 42, 0.90) 18%,
+      rgba(52, 50, 38, 0.94) 100%
+    );
+  }
+
+  .sticky-glass-col-permanent {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(48, 34, 48, 0.90) 18%,
+      rgba(56, 32, 46, 0.94) 100%
+    );
+  }
+
+  html.light .sticky-glass-col-scheduled,
+  .light .sticky-glass-col-scheduled {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(236, 250, 252, 0.92) 18%,
+      rgba(236, 250, 252, 0.96) 100%
+    );
+  }
+
+  html.light .sticky-glass-col-suspended,
+  .light .sticky-glass-col-suspended {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(254, 247, 232, 0.92) 18%,
+      rgba(254, 247, 232, 0.96) 100%
+    );
+  }
+
+  html.light .sticky-glass-col-permanent,
+  .light .sticky-glass-col-permanent {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(254, 240, 242, 0.92) 18%,
+      rgba(254, 240, 242, 0.96) 100%
+    );
+  }
 }
 
 /* Mobile bottom action sheet surface matching active oceanic/crystal theme */
