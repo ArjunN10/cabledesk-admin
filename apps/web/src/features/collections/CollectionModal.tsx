@@ -413,7 +413,7 @@ export function CollectionModal({ client, isOpen, onClose, onSuccess }: Collecti
             outstandingBalanceMinor: remainingAfter,
             nextMonthLabel: nextMonthName,
             nextMonthPayableMinor: nextMonthTotal,
-            collectorName: user?.name,
+            collectorName: isSuperAdmin ? 'Admin' : user?.name,
           })
         : undefined;
 

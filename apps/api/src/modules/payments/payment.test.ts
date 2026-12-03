@@ -285,6 +285,7 @@ describe('Payment & Billing Engine Integration Tests', () => {
     expect(data.clientMonthlyAmountMinor).toBe(50000);
     expect(data.receiptShareText).toContain('Digital Cable Vision');
     expect(data.receiptShareText).toContain('Package Amount: ₹500.00/mo');
+    expect(data.receiptShareText).toContain('Collected By: Admin');
     expect(data.receiptShareText).toContain('Pending / Overdue Due: ₹200.00');
     expect(data.receiptShareText).toContain('Next Month (Feb 2026) Payable: ₹700.00');
     expect(data.receiptShareText).not.toContain('Wallet');

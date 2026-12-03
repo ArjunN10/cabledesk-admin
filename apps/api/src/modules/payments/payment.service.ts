@@ -369,6 +369,12 @@ export class PaymentService {
         }
       }
 
+      const actorUser = await UserModel.findById(actorId).select('name role').lean();
+      const collectedByLabel =
+        actorUser?.role === UserRole.SUPER_ADMIN || actorRole === UserRole.SUPER_ADMIN
+          ? 'Admin'
+          : actorUser?.name || 'Staff';
+
       const receiptText = this.generateReceiptText(
         payment,
         client.name,
@@ -378,6 +384,7 @@ export class PaymentService {
           address: client.address,
           packageAmountMinor: client.monthlyAmountMinor,
           outstandingBalanceMinor: client.outstandingBalanceMinor,
+          collectedByLabel,
         }
       );
       const whatsAppUrl = client.phone ? `https://wa.me/${client.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(receiptText)}` : undefined;
@@ -408,6 +415,7 @@ export class PaymentService {
       packageAmountMinor?: number;
       outstandingBalanceMinor?: number;
       businessName?: string;
+      collectedByLabel?: string;
     }
   ): string {
     const formattedAmount = format(payment.amountReceivedMinor);
@@ -437,6 +445,7 @@ export class PaymentService {
       `Paid Cycle: ${monthNames[targetM - 1]} ${targetY}`,
       `Amount Paid: ${formattedAmount}`,
       `Payment Method: ${payment.method}${payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}`,
+      extra?.collectedByLabel ? `Collected By: ${extra.collectedByLabel}` : undefined,
       `Pending / Overdue Due: ${remDueMinor > 0 ? format(remDueMinor) : '₹0.00 (Settled)'}`,
       pkgMinor > 0
         ? `Next Month (${monthNames[nextM - 1]} ${nextY}) Payable: ${format(nextMonthPayable)}`

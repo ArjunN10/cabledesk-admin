@@ -139,12 +139,16 @@ export function ReceiptModal({ isOpen, onClose, payment, client }: ReceiptModalP
   const totalPaidMinor = payment.amountReceivedMinor ?? payment.amountMinor ?? 0;
   const paymentDate = new Date(payment.collectedAt || payment.createdAt || Date.now());
   const paymentMethod = payment.paymentMethod || payment.method || 'CASH';
-  const collectorName =
+  const collectorObj =
     typeof payment.agentId === 'object' && payment.agentId !== null
-      ? payment.agentId.name
+      ? payment.agentId
       : typeof payment.receivedBy === 'object' && payment.receivedBy !== null
-      ? payment.receivedBy.name
-      : 'Authorized Field Staff';
+      ? payment.receivedBy
+      : undefined;
+  const collectorName =
+    collectorObj?.role === 'SUPER_ADMIN'
+      ? 'Admin'
+      : collectorObj?.name || 'Authorized Field Staff';
 
   const packageAmountMinor = client.monthlyAmountMinor ?? 0;
   const remainingDueMinor = Math.max(0, client.outstandingBalanceMinor ?? 0);
@@ -170,10 +174,6 @@ export function ReceiptModal({ isOpen, onClose, payment, client }: ReceiptModalP
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-  });
-  const timeFormatted = paymentDate.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
   });
 
   const lineItems =
@@ -227,7 +227,7 @@ export function ReceiptModal({ isOpen, onClose, payment, client }: ReceiptModalP
     const summaryLines = [
       `*${brandTitle} — Official Invoice*`,
       `Invoice No: ${payment.receiptNo}`,
-      `Invoice Date: ${dateFormatted} ${timeFormatted}`,
+      `Date Paid: ${dateFormatted}`,
       `Client: ${client.name} (${client.clientCode})`,
       `Phone: ${client.phone}`,
       `Address: ${client.address}`,
@@ -370,9 +370,7 @@ export function ReceiptModal({ isOpen, onClose, payment, client }: ReceiptModalP
                     </tr>
                     <tr>
                       <td className="text-slate-500 font-medium pr-3 py-0.5">Date Paid:</td>
-                      <td className="font-semibold text-slate-900">
-                        {dateFormatted}, {timeFormatted}
-                      </td>
+                      <td className="font-semibold text-slate-900">{dateFormatted}</td>
                     </tr>
                     <tr>
                       <td className="text-slate-500 font-medium pr-3 py-0.5">Billing Cycle:</td>

@@ -31,15 +31,6 @@ function formatDateIST(date: Date, timezone = 'Asia/Kolkata'): string {
   }).format(date);
 }
 
-function formatTimeIST(date: Date, timezone = 'Asia/Kolkata'): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-}
-
 function getMethodLabel(method: string): string {
   switch (method) {
     case 'CASH':
@@ -52,19 +43,6 @@ function getMethodLabel(method: string): string {
       return 'POS / Card Swipe';
     default:
       return method || 'Cash Payment';
-  }
-}
-
-function getRoleLabel(role?: string): string {
-  switch (role) {
-    case 'SUPER_ADMIN':
-      return 'Super Admin';
-    case 'COLLECTION_AGENT':
-      return 'Collection Agent';
-    case 'ACCOUNTANT':
-      return 'Accountant';
-    default:
-      return 'Authorized Staff';
   }
 }
 
@@ -250,7 +228,7 @@ export class ReceiptService {
         .font('Helvetica-Bold')
         .fillColor('#0F172A')
         .text(
-          `${formatDateIST(payment.collectedAt, timezone)}, ${formatTimeIST(payment.collectedAt, timezone)}`,
+          formatDateIST(payment.collectedAt, timezone),
           metaLeft + 76,
           81,
           { width: 113, align: 'right' }
@@ -342,14 +320,16 @@ export class ReceiptService {
       doc.roundedRect(rightX, pBoxY, colW, pBoxH, 6).stroke('#E2E8F0');
 
       let ry = pBoxY + 12;
+      const collectorDisplay = collector
+        ? collector.role === 'SUPER_ADMIN'
+          ? 'Admin'
+          : collector.name
+        : 'Authorized Staff';
       const payRows: Array<[string, string]> = [
         ['Payment Method:', getMethodLabel(payment.method)],
         ['Ref / UTR No:', payment.referenceNo ? payment.referenceNo : 'Counter / Direct'],
         ['Channel:', payment.source || 'WEB'],
-        [
-          'Collected By:',
-          collector ? `${collector.name} (${getRoleLabel(collector.role)})` : 'Authorized Staff',
-        ],
+        ['Collected By:', collectorDisplay],
       ];
 
       for (const [k, v] of payRows) {
