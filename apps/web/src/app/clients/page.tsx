@@ -1120,10 +1120,29 @@ export default function ClientsPage() {
           ) : (
             <>
               <div className="overflow-x-auto w-full custom-scrollbar">
-                <table className="w-full text-xs min-w-[780px]">
+                <table className="w-full text-xs min-w-[960px]">
                   <thead className="border-b border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-[#94A3B8] uppercase text-[10px] tracking-wider">
                     <tr>
                       <th className="py-3 px-1.5 w-8 text-center font-bold whitespace-nowrap">#</th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSortHeaderClick('clientCode')}
+                          className="inline-flex items-center justify-center gap-1 hover:text-cyan-500 transition cursor-pointer uppercase font-bold"
+                          title="Sort by Client ID (Asc / Desc)"
+                        >
+                          <span>Client ID</span>
+                          {sortBy === 'clientCode' ? (
+                            sortOrder === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-cyan-500" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-cyan-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 opacity-40" />
+                          )}
+                        </button>
+                      </th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">
                         <button
                           type="button"
@@ -1143,6 +1162,7 @@ export default function ClientsPage() {
                           )}
                         </button>
                       </th>
+                      <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Address</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Service & Provider</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">MAC ID</th>
                       <th className="py-3 px-2 text-center font-bold whitespace-nowrap">Phone</th>
@@ -1268,21 +1288,37 @@ export default function ClientsPage() {
                             {String(serialNo).padStart(2, '0')}
                           </td>
 
-                          {/* Name & Code (Clickable to Profile / Dashboard) */}
+                          {/* Client ID */}
                           <td className="py-3 px-2 text-center whitespace-nowrap">
-                            <Link href={`/clients/${client._id}`} className="group inline-flex flex-col items-center justify-center">
-                              <div className="font-bold text-slate-900 dark:text-[#F8FAFC] text-sm group-hover:text-cyan-500 transition">
-                                {client.name}
-                              </div>
-                              <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono group-hover:underline">
-                                {client.clientCode}
-                              </div>
-                              {client.address && (
-                                <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[130px]" title={client.address}>
-                                  {client.address}
-                                </div>
-                              )}
+                            <Link
+                              href={`/clients/${client._id}`}
+                              className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 font-mono text-[11px] font-bold hover:underline"
+                            >
+                              {client.clientCode}
                             </Link>
+                          </td>
+
+                          {/* Client Name (Clickable to Profile / Dashboard) */}
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
+                            <Link href={`/clients/${client._id}`} className="group inline-flex items-center justify-center">
+                              <span className="font-bold text-slate-900 dark:text-[#F8FAFC] text-sm group-hover:text-cyan-500 transition">
+                                {client.name}
+                              </span>
+                            </Link>
+                          </td>
+
+                          {/* Address (Dedicated Column) */}
+                          <td className="py-3 px-2 text-center">
+                            {client.address ? (
+                              <div
+                                className="mx-auto max-w-[210px] truncate text-xs text-slate-600 dark:text-slate-300"
+                                title={client.address}
+                              >
+                                {client.address}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-600">—</span>
+                            )}
                           </td>
 
                           {/* Service & Provider */}
